@@ -1,0 +1,49 @@
+# Git hooks - installed by "make setup" (lefthook install)
+#
+# Fast feedback on your laptop before CI. CI is the real gate: hooks can be skipped (git commit --no-verify).
+# Every tool runs through "mise x" - works without an activated shell too (IDE, GUI git clients).
+#
+# Policy:
+#   platform code (YAML, Dockerfiles, scripts) & secrets - BLOCK the commit
+#   application code (apps/*/src)                       - REPORT only (known bugs are not fixed here)
+
+pre-commit:
+  parallel: true
+  jobs:
+    - name: gitleaks
+      run: mise x -- gitleaks git --pre-commit --staged --redact --no-banner
+
+    - name: yamllint
+      glob: "*.{yaml,yml}"
+      run: mise x -- yamllint --strict {staged_files}
+
+    - name: hadolint
+      glob: "**/Dockerfile*"
+      run: mise x -- hadolint {staged_files}
+
+    - name: shellcheck
+      glob: "*.sh"
+      run: mise x -- shellcheck {staged_files}
+
+    # Report only - "|| true" keeps the commit going, findings are printed
+    - name: eslint-api
+      root: apps/api/
+      glob: "*.js"
+      run: mise x -- npx eslint {staged_files} || true
+
+    - name: eslint-web
+      root: apps/web/
+      glob: "*.js"
+      run: mise x -- npx eslint {staged_files} || true
+
+commit-msg:
+  jobs:
+    # Conventional Commits: feat: ..., fix(api): ..., chore!: ...
+    - name: conventional-commit
+      run: mise x -- cog verify --file {1}
+
+pre-push:
+  jobs:
+    # Unit tests; known bugs are marked test.failing and don't fail the run
+    - name: unit-tests
+      run: mise x -- make test

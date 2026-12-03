@@ -19,6 +19,21 @@ k3d = "5.9.0"
 # Dev loop: build, deploy, sync files on save, stream logs
 skaffold = "2.25.0"
 
+# --- Git hooks & linters (lefthook.yml) ---
+# Git hooks manager
+lefthook = "2.2.4"
+# Secrets scanner - blocks commits with passwords, tokens, keys
+gitleaks = "8.30.1"
+# Conventional Commits checker (cog verify)
+cocogitto = "7.0.0"
+# Dockerfile linter
+hadolint = "2.15.1"
+# Shell script linter
+shellcheck = "0.12.0"
+# YAML linter (Python package, installed with uv)
+uv = "0.13.12"
+"pipx:yamllint" = "1.38.0"
+
 [env]
 # Project-local kubeconfig: kubectl in this directory can never touch another cluster by accident
 KUBECONFIG = "{{config_root}}/.kube/config"

@@ -18,7 +18,7 @@ database engine, secrets mechanism and GitOps flow. Only configuration values di
 git clone git@github.com:thejondaw/dev-env.git
 cd dev-env
 mise trust      # allow this repository's .mise.toml
-make setup      # install pinned tools & application dependencies
+make setup      # install pinned tools, git hooks & application dependencies
 make test       # unit tests of both applications
 ```
 
@@ -36,6 +36,19 @@ environment.variables.MISE_NODE_COMPILE = "false";
 ```
 
 </details>
+
+## Git hooks
+
+Installed by `make setup` ([lefthook](https://lefthook.dev), config in [`lefthook.yml`](lefthook.yml)).
+
+| Hook | Checks | On failure |
+|---|---|---|
+| `pre-commit` | secrets (gitleaks), YAML (yamllint), Dockerfiles (hadolint), shell scripts (shellcheck) | **blocks** the commit |
+| `pre-commit` | application code (ESLint) | report only |
+| `commit-msg` | [Conventional Commits](https://www.conventionalcommits.org) (cocogitto) | **blocks** the commit |
+| `pre-push` | unit tests | **blocks** the push |
+
+Hooks give fast feedback on your laptop. CI is the real gate - hooks can be skipped with `--no-verify`.
 
 ## Applications
 
@@ -74,7 +87,7 @@ browser -> web -> api -> PostgreSQL
 
 - [x] 0. Foundation - repository, conventions
 - [x] 1. Toolchain - mise
-- [ ] 2. Local quality gate - lefthook
+- [x] 2. Local quality gate - lefthook
 - [ ] 3. Cluster - k3d, registry, Traefik
 - [ ] 4. Dev loop - Helm, Skaffold, CloudNativePG
 - [ ] 5. CI - GitHub Actions

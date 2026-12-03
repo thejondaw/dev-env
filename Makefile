@@ -13,8 +13,9 @@ help: ## Show this help
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "} {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
 .PHONY: setup
-setup: ## One-time setup: install tools & application dependencies
+setup: ## One-time setup: tools, git hooks, application dependencies
 	mise install
+	mise x -- lefthook install
 	@for app in $(APPS); do echo "== $$app"; npm --prefix apps/$$app ci --no-audit --no-fund; done
 
 .PHONY: test
