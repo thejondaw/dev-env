@@ -1,11 +1,14 @@
-# Toolchain of the project - installed by mise (https://mise.jdx.dev) when you enter the directory
+# Project toolchain & tasks - mise (https://mise.jdx.dev)
 #
 #   mise trust      # once: allow this config (protects you from configs of untrusted repositories)
-#   mise install    # download tools pinned below (also done by "make setup")
+#   cd .            # entering the directory installs everything (see [hooks])
+#   mise tasks      # list available tasks, run them with "mise run <task>"
 #
 # Versions are pinned exactly: the same versions on every laptop and in CI.
-# Checksums of downloaded binaries are recorded in mise.lock
-# (except skaffold: its registry entry publishes no checksums).
+# Checksums of downloaded binaries are recorded in mise.lock.
+
+# mise itself is pinned too: the lockfile format depends on the mise version
+min_version = "2026.12.0"
 
 [tools]
 # Same major version as the base image in apps/*/Dockerfile (node:22-alpine)
@@ -17,7 +20,7 @@ helm = "4.3.2"
 # Local Kubernetes (k3s) in containers
 k3d = "5.9.0"
 # Dev loop: build, deploy, sync files on save, stream logs
-skaffold = "2.25.0"
+"github:GoogleContainerTools/skaffold" = "2.25.0"
 
 # --- Git hooks & linters (lefthook.yml) ---
 # Git hooks manager
@@ -41,3 +44,58 @@ KUBECONFIG = "{{config_root}}/.kube/config"
 [settings]
 # Record versions & checksums of downloaded tools in mise.lock (supply chain: detect tampered binaries)
 lockfile = true
+# Install only what mise.lock pins - the lockfile changes only on purpose ("mise lock" after a version bump)
+locked = true
+# Required for [hooks] - if the feature changes, fall back to "mise run setup"
+experimental = true
+
+# Prebuilt Node.js binaries everywhere (mise compiles from source on NixOS by default - slow, breaks the lockfile)
+[settings.node]
+compile = false
+
+# Entering the directory = everything is ready: tools, git hooks, application dependencies.
+# Fast when nothing changed - every step is skipped when up to date.
+[hooks]
+enter = "mise run --quiet setup"
+
+# ======================== TASKS ======================== #
+
+[tasks.setup]
+description = "Install tools, git hooks & application dependencies (runs automatically on cd)"
+depends = ["setup:hooks", "setup:deps:*"]
+
+[tasks."setup:tools"]
+description = "Install pinned tools"
+run = "mise install --quiet"
+
+[tasks."setup:hooks"]
+description = "Install git hooks (lefthook.yml)"
+depends = ["setup:tools"]
+sources = ["lefthook.yml", ".mise.toml"]
+outputs = [".git/hooks/pre-commit"]
+run = "lefthook install"
+
+# npm ci only when package-lock.json is newer than installed node_modules
+[tasks."setup:deps:api"]
+description = "Install API dependencies"
+depends = ["setup:tools"]
+dir = "apps/api"
+sources = ["package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+run = "npm ci --no-audit --no-fund --loglevel=error"
+
+[tasks."setup:deps:web"]
+description = "Install Web dependencies"
+depends = ["setup:tools"]
+dir = "apps/web"
+sources = ["package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+run = "npm ci --no-audit --no-fund --loglevel=error"
+
+[tasks.test]
+description = "Unit tests of applications (known bugs are marked with test.failing)"
+depends = ["setup:deps:*"]
+run = [
+  "npm --prefix apps/api test",
+  "npm --prefix apps/web test",
+]

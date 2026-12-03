@@ -1,4 +1,4 @@
-# Git hooks - installed by "make setup" (lefthook install)
+# Git hooks - installed automatically when you enter the directory (mise task "setup:hooks")
 #
 # Fast feedback on your laptop before CI. CI is the real gate: hooks can be skipped (git commit --no-verify).
 # Every tool runs through "mise x" - works without an activated shell too (IDE, GUI git clients).
@@ -46,4 +46,4 @@ pre-push:
   jobs:
     # Unit tests; known bugs are marked test.failing and don't fail the run
     - name: unit-tests
-      run: mise x -- make test
+      run: mise run test

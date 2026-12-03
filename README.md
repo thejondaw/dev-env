@@ -9,37 +9,59 @@ database engine, secrets mechanism and GitOps flow. Only configuration values di
 
 ## Getting started
 
-**Prerequisites** (once per laptop):
+**1. Install [mise](https://mise.jdx.dev) - once per laptop.** It is the only tool you install by hand:
+mise installs everything else, pinned in [`.mise.toml`](.mise.toml).
 
-1. [mise](https://mise.jdx.dev/getting-started.html) - installs all other tools, activated in your shell
-2. [Podman](https://podman.io) or [Docker](https://docs.docker.com/get-docker/) - container engine
+```sh
+curl https://mise.run | sh
+```
+
+Activate it in your shell, then open a new terminal:
+
+```sh
+echo 'eval "$(~/.local/bin/mise activate bash)"' >> ~/.bashrc              # bash
+echo 'eval "$(~/.local/bin/mise activate zsh)"' >> ~/.zshrc                # zsh
+echo '~/.local/bin/mise activate fish | source' >> ~/.config/fish/config.fish  # fish
+```
+
+**2. Clone & enter the directory:**
 
 ```sh
 git clone git@github.com:thejondaw/dev-env.git
 cd dev-env
-mise trust      # allow this repository's .mise.toml
-make setup      # install pinned tools, git hooks & application dependencies
-make test       # unit tests of both applications
+mise trust      # once: allow this repository to run its setup
+cd .            # re-enter: tools, git hooks & dependencies are installed automatically
 ```
 
-Run `make` to see all available commands.
+Entering the directory always brings the environment up to date - only what changed is installed.
+
+**3. Work:**
+
+```sh
+mise tasks      # list all tasks
+mise run test   # unit tests of both applications
+```
+
+A container engine - [Podman](https://podman.io) or [Docker](https://docs.docker.com/get-docker/) -
+is needed from the local cluster stage on.
 
 <details>
 <summary>NixOS</summary>
 
-Prebuilt tool binaries need [nix-ld](https://github.com/nix-community/nix-ld).
-mise compiles Node.js from source on NixOS by default - disable it, prebuilt binaries work with nix-ld:
+Prebuilt tool binaries need [nix-ld](https://github.com/nix-community/nix-ld):
 
 ```nix
 programs.nix-ld.enable = true;
-environment.variables.MISE_NODE_COMPILE = "false";
 ```
+
+Install mise with `curl https://mise.run | sh` as above, not from nixpkgs:
+the package there may be older than `min_version` in `.mise.toml`.
 
 </details>
 
 ## Git hooks
 
-Installed by `make setup` ([lefthook](https://lefthook.dev), config in [`lefthook.yml`](lefthook.yml)).
+Installed automatically when you enter the directory ([lefthook](https://lefthook.dev), config in [`lefthook.yml`](lefthook.yml)).
 
 | Hook | Checks | On failure |
 |---|---|---|
