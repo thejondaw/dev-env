@@ -7,6 +7,36 @@ the applications is installed for you.
 The environment is a cheap imitation of production: the same container images, Helm charts,
 database engine, secrets mechanism and GitOps flow. Only configuration values differ.
 
+## Getting started
+
+**Prerequisites** (once per laptop):
+
+1. [mise](https://mise.jdx.dev/getting-started.html) - installs all other tools, activated in your shell
+2. [Podman](https://podman.io) or [Docker](https://docs.docker.com/get-docker/) - container engine
+
+```sh
+git clone git@github.com:thejondaw/dev-env.git
+cd dev-env
+mise trust      # allow this repository's .mise.toml
+make setup      # install pinned tools & application dependencies
+make test       # unit tests of both applications
+```
+
+Run `make` to see all available commands.
+
+<details>
+<summary>NixOS</summary>
+
+Prebuilt tool binaries need [nix-ld](https://github.com/nix-community/nix-ld).
+mise compiles Node.js from source on NixOS by default - disable it, prebuilt binaries work with nix-ld:
+
+```nix
+programs.nix-ld.enable = true;
+environment.variables.MISE_NODE_COMPILE = "false";
+```
+
+</details>
+
 ## Applications
 
 | App | Description |
@@ -43,7 +73,7 @@ browser -> web -> api -> PostgreSQL
 ## Roadmap
 
 - [x] 0. Foundation - repository, conventions
-- [ ] 1. Toolchain - mise
+- [x] 1. Toolchain - mise
 - [ ] 2. Local quality gate - lefthook
 - [ ] 3. Cluster - k3d, registry, Traefik
 - [ ] 4. Dev loop - Helm, Skaffold, CloudNativePG

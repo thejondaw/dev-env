@@ -1,0 +1,28 @@
+# Toolchain of the project - installed by mise (https://mise.jdx.dev) when you enter the directory
+#
+#   mise trust      # once: allow this config (protects you from configs of untrusted repositories)
+#   mise install    # download tools pinned below (also done by "make setup")
+#
+# Versions are pinned exactly: the same versions on every laptop and in CI.
+# Checksums of downloaded binaries are recorded in mise.lock
+# (except skaffold: its registry entry publishes no checksums).
+
+[tools]
+# Same major version as the base image in apps/*/Dockerfile (node:22-alpine)
+node = "22.23.5"
+# Kubernetes CLI - talks to the local k3d cluster
+kubectl = "1.37.3"
+# Kubernetes package manager - deploys apps with the same charts locally and in production
+helm = "4.3.2"
+# Local Kubernetes (k3s) in containers
+k3d = "5.9.0"
+# Dev loop: build, deploy, sync files on save, stream logs
+skaffold = "2.25.0"
+
+[env]
+# Project-local kubeconfig: kubectl in this directory can never touch another cluster by accident
+KUBECONFIG = "{{config_root}}/.kube/config"
+
+[settings]
+# Record versions & checksums of downloaded tools in mise.lock (supply chain: detect tampered binaries)
+lockfile = true
