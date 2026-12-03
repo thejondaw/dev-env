@@ -1,0 +1,59 @@
+# Defaults - production-like and secure. Per-app values: deploy/values/<app>.yaml, per-environment: deploy/values/<env>.yaml
+
+# 2+ in production for availability, 1 locally (deploy/values/local.yaml)
+replicaCount: 2
+
+image:
+  # Set by Skaffold locally (local registry) and by the release pipeline in production (GHCR)
+  repository: ""
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Port the Node.js process listens on (PORT env variable)
+containerPort: 3000
+
+service:
+  port: 80
+
+# Plain environment variables
+env: {}
+
+# Environment variables from Secrets: NAME: {secret: <name>, key: <key>}
+secretEnv: {}
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 250m
+    memory: 128Mi
+
+readinessProbe:
+  path: /
+  initialDelaySeconds: 3
+  periodSeconds: 10
+  timeoutSeconds: 3
+
+# TCP only: the process is alive. Dependencies (database, API) must not restart the pod.
+livenessProbe:
+  initialDelaySeconds: 10
+  periodSeconds: 20
+
+ingress:
+  enabled: false
+  className: traefik
+  host: ""
+
+# Allow traffic only from these sources (pod labels in the same namespace / whole namespaces)
+networkPolicy:
+  enabled: true
+  allowFromApps: []
+  allowFromNamespaces: []
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# Read-only root filesystem: the app writes nothing to disk. Dev loop (file sync) needs it writable.
+readOnlyRootFilesystem: true

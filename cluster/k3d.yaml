@@ -39,9 +39,13 @@ registries:
   # From the host: localhost:5001, inside the cluster: k3d-registry.localhost:5001
   use:
     - k3d-registry.localhost:5001
-  # One image name everywhere: "localhost:5001/<app>" works on the host and inside the cluster
+  # Same image name on the host and inside the cluster: 127.0.0.1:5001/<app> (what Skaffold uses)
+  # and localhost:5001/<app> both resolve to the registry container
   config: |
     mirrors:
+      "127.0.0.1:5001":
+        endpoint:
+          - http://k3d-registry.localhost:5000
       "localhost:5001":
         endpoint:
           - http://k3d-registry.localhost:5000

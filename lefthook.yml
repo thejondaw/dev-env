@@ -44,6 +44,11 @@ commit-msg:
 
 pre-push:
   jobs:
+    # Platform code: a broken chart blocks the push
+    - name: helm-lint
+      glob: "deploy/**"
+      run: mise run --quiet helm-lint
+
     # Unit tests; known bugs are marked test.failing and don't fail the run
     - name: unit-tests
       run: mise run test
