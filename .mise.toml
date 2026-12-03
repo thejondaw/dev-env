@@ -111,6 +111,26 @@ run = "scripts/cluster.sh down"
 description = "Show cluster, nodes & system pods"
 run = "scripts/cluster.sh status"
 
+[tasks.deploy]
+description = "Build images & deploy database, api, web to the local cluster (http://web.localhost:8080)"
+depends = ["setup:tools"]
+run = "skaffold run"
+
+[tasks.undeploy]
+description = "Remove applications & database from the local cluster (cluster keeps running)"
+run = "skaffold delete"
+
+[tasks.helm-lint]
+description = "Lint Helm charts with local & production values"
+run = [
+  "helm lint --strict deploy/charts/database -f deploy/values/database.yaml -f deploy/values/local.yaml",
+  "helm lint --strict deploy/charts/database -f deploy/values/database.yaml -f deploy/values/prod.yaml",
+  "helm lint --strict deploy/charts/app -f deploy/values/api.yaml -f deploy/values/local.yaml --set image.repository=api,image.tag=lint",
+  "helm lint --strict deploy/charts/app -f deploy/values/api.yaml -f deploy/values/prod.yaml --set image.repository=api,image.tag=lint",
+  "helm lint --strict deploy/charts/app -f deploy/values/web.yaml -f deploy/values/local.yaml --set image.repository=web,image.tag=lint",
+  "helm lint --strict deploy/charts/app -f deploy/values/web.yaml -f deploy/values/prod.yaml --set image.repository=web,image.tag=lint",
+]
+
 [tasks.test]
 description = "Unit tests of applications (known bugs are marked with test.failing)"
 depends = ["setup:deps:*"]

@@ -1,0 +1,9 @@
+# Production ("mythical" for now, real in stage 7 via Argo CD) - applied on top of every release
+replicaCount: 3
+instances: 3
+
+storage:
+  size: 20Gi
+
+ingress:
+  host: web.dev-env.example.com

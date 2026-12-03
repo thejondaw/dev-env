@@ -1,0 +1,24 @@
+# PostgreSQL via CloudNativePG (https://cloudnative-pg.io). Production analog: managed PostgreSQL.
+# The operator creates the Secret "<release>-app" (username, password, host, port, dbname) - no passwords in Git.
+
+# 3 in production (primary + 2 replicas, automatic failover), 1 locally
+instances: 3
+
+# Tag for humans, digest for reproducible deployments
+image: ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie@sha256:642f8994614f9cd395c59d29092d2c4b6e8d36694b27c76f16a3a5fecfb0343d
+
+database: app
+owner: app
+
+storage:
+  size: 5Gi
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 512Mi
+
+# Only these apps (pod label app.kubernetes.io/name) can connect to PostgreSQL
+allowFromApps: []

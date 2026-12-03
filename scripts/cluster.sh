@@ -12,6 +12,9 @@ NAME="$(sed -n 's/^  name: //p' "$CONFIG" | head -1)"
 REGISTRY="registry.localhost" # container: k3d-registry.localhost
 REGISTRY_PORT="5001"
 
+# Platform components installed into every cluster (stage 7: managed by Argo CD instead)
+CNPG_CHART_VERSION="0.29.2" # operator 1.30.2
+
 log() { printf '\033[36m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
 
@@ -50,6 +53,16 @@ wait_ready() {
   kubectl -n kube-system rollout status deployment/traefik --timeout=180s
 }
 
+# Platform: operators the applications rely on. "upgrade --install" - safe to run on every "up"
+install_platform() {
+  log "Installing platform: CloudNativePG operator"
+  helm upgrade --install cnpg cloudnative-pg \
+    --repo https://cloudnative-pg.github.io/charts --version "$CNPG_CHART_VERSION" \
+    --namespace cnpg-system --create-namespace \
+    --values cluster/platform/cloudnative-pg.yaml \
+    --wait --timeout 5m >/dev/null
+}
+
 case "${1:-}" in
   up)
     preflight
@@ -62,6 +75,7 @@ case "${1:-}" in
       k3d cluster create --config "$CONFIG"
     fi
     wait_ready
+    install_platform
     log "Ready: kubectl get nodes | ingress http://localhost:8080 | registry localhost:5001"
     ;;
   stop)

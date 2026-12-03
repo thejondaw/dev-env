@@ -1,0 +1,6 @@
+apiVersion: v2
+name: app
+description: Node.js service of dev-env (used by api & web) - same chart locally and in production
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
