@@ -1,0 +1,19 @@
+# YAML linter config - https://yamllint.readthedocs.io
+extends: default
+
+ignore: |
+  node_modules/
+  # Helm templates are Go templates, not valid YAML until rendered
+  **/templates/
+
+rules:
+  # "---" at the top of every file is noise for config files
+  document-start: disable
+  line-length:
+    max: 140
+  # GitHub Actions uses "on:" as a key
+  truthy:
+    allowed-values: ["true", "false", "on"]
+    check-keys: false
+  comments:
+    min-spaces-from-content: 1
