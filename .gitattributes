@@ -1,0 +1,4 @@
+# Normalize line endings - scripts must keep LF even when cloned on Windows
+* text=auto eol=lf
+*.gif binary
+*.png binary
