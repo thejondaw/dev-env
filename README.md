@@ -48,13 +48,14 @@ is needed from the local cluster stage on.
 <details>
 <summary>NixOS</summary>
 
-Prebuilt tool binaries need [nix-ld](https://github.com/nix-community/nix-ld).
-mise compiles Node.js from source on NixOS by default - disable it, prebuilt binaries work with nix-ld:
+Prebuilt tool binaries need [nix-ld](https://github.com/nix-community/nix-ld):
 
 ```nix
 programs.nix-ld.enable = true;
-environment.variables.MISE_NODE_COMPILE = "false";
 ```
+
+Install mise with `curl https://mise.run | sh` as above, not from nixpkgs:
+the package there may be older than `min_version` in `.mise.toml`.
 
 </details>
 
