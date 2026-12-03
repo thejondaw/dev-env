@@ -42,8 +42,19 @@ mise tasks      # list all tasks
 mise run test   # unit tests of both applications
 ```
 
-A container engine - [Podman](https://podman.io) or [Docker](https://docs.docker.com/get-docker/) -
-is needed from the local cluster stage on.
+**4. Local Kubernetes** needs a container engine - [Docker](https://docs.docker.com/get-docker/)
+or rootless [Podman](https://podman.io) (detected automatically). For Podman, enable its API socket once:
+
+```sh
+systemctl --user enable --now podman.socket
+```
+
+```sh
+mise run up       # create the cluster (~1 min first time, ~15 s after "stop")
+mise run status   # nodes & system pods
+mise run stop     # free RAM, keep data
+mise run down     # delete everything
+```
 
 <details>
 <summary>NixOS</summary>
@@ -58,6 +69,16 @@ Install mise with `curl https://mise.run | sh` as above, not from nixpkgs:
 the package there may be older than `min_version` in `.mise.toml`.
 
 </details>
+
+## Local cluster
+
+Defined in [`cluster/k3d.yaml`](cluster/k3d.yaml): one-node [k3s](https://k3s.io) in containers via [k3d](https://k3d.io).
+
+| What | Address |
+|---|---|
+| Ingress (Traefik) | `http://<app>.localhost:8080` |
+| Image registry | `localhost:5001` - same image name on the host and inside the cluster |
+| Kubernetes API | `127.0.0.1:6550`, kubeconfig in `.kube/config` (project-local) |
 
 ## Git hooks
 
@@ -110,7 +131,7 @@ browser -> web -> api -> PostgreSQL
 - [x] 0. Foundation - repository, conventions
 - [x] 1. Toolchain - mise
 - [x] 2. Local quality gate - lefthook
-- [ ] 3. Cluster - k3d, registry, Traefik
+- [x] 3. Cluster - k3d, registry, Traefik
 - [ ] 4. Dev loop - Helm, Skaffold, CloudNativePG
 - [ ] 5. CI - GitHub Actions
 - [ ] 6. Bug detection - Loki, Grafana, alerts

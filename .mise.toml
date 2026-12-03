@@ -40,6 +40,8 @@ uv = "0.13.12"
 [env]
 # Project-local kubeconfig: kubectl in this directory can never touch another cluster by accident
 KUBECONFIG = "{{config_root}}/.kube/config"
+# Container engine for k3d & Skaffold: Docker or rootless Podman (sets DOCKER_HOST for Podman)
+_.source = "{{config_root}}/scripts/container-engine.sh"
 
 [settings]
 # Record versions & checksums of downloaded tools in mise.lock (supply chain: detect tampered binaries)
@@ -91,6 +93,23 @@ dir = "apps/web"
 sources = ["package-lock.json"]
 outputs = ["node_modules/.package-lock.json"]
 run = "npm ci --no-audit --no-fund --loglevel=error"
+
+[tasks.up]
+description = "Create or start the local Kubernetes cluster (cluster/k3d.yaml)"
+depends = ["setup:tools"]
+run = "scripts/cluster.sh up"
+
+[tasks.stop]
+description = "Stop the cluster, keep its data"
+run = "scripts/cluster.sh stop"
+
+[tasks.down]
+description = "Delete the cluster & image registry - all data is lost"
+run = "scripts/cluster.sh down"
+
+[tasks.status]
+description = "Show cluster, nodes & system pods"
+run = "scripts/cluster.sh status"
 
 [tasks.test]
 description = "Unit tests of applications (known bugs are marked with test.failing)"
