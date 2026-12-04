@@ -28,9 +28,15 @@ REPORT="reports/images/${app}"
 
 build() {
   mkdir -p "$DIST" "$REPORT"
-  # Plain single-platform image: no BuildKit attestations - the SBOM comes from Trivy and is signed by cosign.
-  # The source label links the GHCR package to this repository.
-  docker build --provenance=false --sbom=false \
+  # Plain single-platform image: the SBOM comes from Trivy and is signed by cosign.
+  # BuildKit (buildx) would attach its own attestations - turn them off; the legacy builder has none
+  # (Ubuntu's docker.io comes without buildx: the flags don't exist there).
+  local flags=()
+  if docker buildx version >/dev/null 2>&1; then
+    flags+=(--provenance=false --sbom=false)
+  fi
+  # The source label links the GHCR package to this repository
+  docker build "${flags[@]}" \
     --label "org.opencontainers.image.source=https://github.com/${REPOSITORY}" \
     --label "org.opencontainers.image.revision=${REVISION}" \
     --label "org.opencontainers.image.title=dev-env-${app}" \

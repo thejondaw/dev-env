@@ -48,8 +48,8 @@ mise run report   # known bugs of the applications: ESLint & vulnerable dependen
 (a system service: mise can't and shouldn't install it). On Ubuntu:
 
 ```sh
-sudo apt install -y docker.io
-sudo usermod -aG docker $USER   # then log out & back in
+sudo apt install -y docker.io docker-buildx   # buildx: BuildKit builder, Ubuntu ships it separately
+sudo usermod -aG docker $USER                 # then log out & back in
 ```
 
 Then check the environment - Docker access, RAM, disk, ports - with fix hints for your OS:
@@ -67,6 +67,19 @@ mise run dev      # dev loop: deploy PostgreSQL, api & web, then watch your chan
 mise run stop     # free RAM, keep data
 mise run down     # delete everything
 ```
+
+**Cluster on another machine** (a VM, a home server)? The ingress listens on that machine's localhost only -
+the applications have known vulnerabilities and must not be reachable from the network.
+Open an SSH tunnel from your laptop and use the same kind of URL:
+
+```sh
+ssh -N -L 8081:localhost:8080 user@vm-address   # keep it open; Ctrl+C closes the tunnel
+# browser on your laptop: http://web.localhost:8081
+```
+
+- `*.localhost` always resolves to your own machine, so the request goes into the tunnel
+- `http://<vm-ip>:8080` doesn't work on purpose: the port isn't open to the network, and the ingress routes by host name
+- `8081` on your side in case your laptop runs its own cluster on `8080`; any free port works
 
 **System requirements:** 4 GB RAM (8 GB with observability), 25 GB disk.
 Kubernetes evicts pods when the disk is ~90% full. `mise run doctor` checks all of it;
@@ -96,7 +109,7 @@ Defined in [`cluster/k3d.yaml`](cluster/k3d.yaml): one-node [k3s](https://k3s.io
 | What | Address |
 |---|---|
 | Web application | `http://web.localhost:8080` |
-| Ingress (Traefik) | `http://<app>.localhost:8080` |
+| Ingress (Traefik) | `http://<app>.localhost:8080` - this machine only (other machines: SSH tunnel, see above) |
 | Image registry | `127.0.0.1:5001` - same image name on the host and inside the cluster |
 | Kubernetes API | `127.0.0.1:6550`, kubeconfig in `.kube/config` (project-local) |
 
