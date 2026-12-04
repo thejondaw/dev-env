@@ -1,0 +1,7 @@
+# Skaffold settings for this repository (instead of ~/.skaffold/config) - set via SKAFFOLD_CONFIG in .mise.toml
+global:
+  # No usage data sent to Google, no prompts, no update checks - versions are pinned in .mise.toml
+  collect-metrics: false
+  update-check: false
+  survey:
+    disable-prompt: true

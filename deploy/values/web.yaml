@@ -1,0 +1,17 @@
+# Web - public frontend: calls the API, reachable through the ingress (Traefik)
+containerPort: 4000
+
+env:
+  API_HOST: http://api
+
+readinessProbe:
+  path: /images/nyan.gif # static file - doesn't depend on the API
+
+ingress:
+  enabled: true
+
+networkPolicy:
+  # Traefik runs in kube-system (built into k3s)
+  allowFromNamespaces: [kube-system]
+  # Synthetic checks (deploy/charts/checks)
+  allowFromApps: [blackbox-exporter]

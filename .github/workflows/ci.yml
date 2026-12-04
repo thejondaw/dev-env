@@ -1,0 +1,364 @@
+# CI - the real gate before a merge: git hooks give fast feedback on a laptop, but can be skipped.
+# Runs the same mise tasks as the hooks, with the same pinned tool versions (.mise.toml, mise.lock):
+# "passes on my laptop, fails in CI" means a real difference, not a different linter version.
+#
+#   mise run lint     # platform code - blocks the merge
+#   mise run test     # unit tests of the applications
+#   mise run report   # application findings - logged, never block (known bugs are not fixed)
+#   mise run image:build <app>   # production images: built & scanned always, published from develop & main
+#   mise run up && mise run e2e  # the whole environment in a fresh k3d cluster, with exactly these images
+#   mise run release:publish     # main: the next version - tag, version tags on the images, GitHub Release
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+# Least privilege: nothing by default, every job asks for what it needs
+permissions: {}
+
+# A new push to a pull request cancels the outdated run; runs on develop & main always finish
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Lint platform code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks scans the whole history
+          persist-credentials: false
+
+      # Cache downloads, not installed tools: mise checks every cached file against mise.lock,
+      # so a poisoned cache can't change what gets installed
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mise/downloads-cas
+          key: mise-downloads-${{ runner.os }}-${{ hashFiles('mise.lock') }}
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.0 # same as min_version in .mise.toml
+          cache: false
+
+      # All linters run to the end: every finding at once, full output only of failed linters
+      - name: Lint
+        run: mise run --continue-on-error --output summary lint
+        env:
+          # zizmor: online audits too (known vulnerable or impostor actions)
+          GH_TOKEN: ${{ github.token }}
+
+      # Squash merge turns the pull request title into the commit message on develop
+      - name: Pull request title is a Conventional Commit
+        if: github.event_name == 'pull_request'
+        run: |
+          # cog prints the author next to the message and crashes without a git identity - runners have none.
+          # Repository-local, nothing is committed.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898141+github-actions[bot]@users.noreply.github.com"
+          mise x -- cog verify "$TITLE"
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+
+  test:
+    name: Unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mise/downloads-cas
+          key: mise-downloads-${{ runner.os }}-${{ hashFiles('mise.lock') }}
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.0
+          cache: false
+
+      # Known bugs are marked test.failing - they are reported, not fixed, and don't fail the run
+      - name: Unit tests
+        run: mise run test
+
+  # Known bugs of the applications are detected & logged here, not fixed: findings never fail the job
+  report:
+    name: Application report
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mise/downloads-cas
+          key: mise-downloads-${{ runner.os }}-${{ hashFiles('mise.lock') }}
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.0
+          cache: false
+
+      - name: Report
+        run: mise run report
+      - name: Job summary
+        run: cat reports/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: application-report
+          path: reports/
+          retention-days: 30
+
+  # Production images. Built & scanned on every run; the very same tarball is published - no rebuild
+  images:
+    name: Image (${{ matrix.app }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, web]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mise/downloads-cas
+          key: mise-downloads-${{ runner.os }}-${{ hashFiles('mise.lock') }}
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.0
+          cache: false
+
+      - name: Build, SBOM, scan
+        run: mise run image:build "$APP"
+        env:
+          APP: ${{ matrix.app }}
+      - name: Job summary
+        run: cat "reports/images/${APP}/summary.md" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          APP: ${{ matrix.app }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ matrix.app }}
+          path: dist/${{ matrix.app }}/
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-report-${{ matrix.app }}
+          path: reports/images/${{ matrix.app }}/
+          retention-days: 30
+
+  # The whole environment in a fresh k3d cluster: the same "mise run up" a developer runs,
+  # then exactly the images built above (the ones that get published) - deployed by digest, no rebuild
+  e2e:
+    name: E2E in k3d
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mise/downloads-cas
+          key: mise-downloads-${{ runner.os }}-${{ hashFiles('mise.lock') }}
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.0
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-api
+          path: dist/api/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-web
+          path: dist/web/
+
+      - name: Cluster
+        run: mise run up
+      - name: Deploy the images built in this run
+        run: mise run e2e:deploy
+      - name: End-to-end checks
+        run: mise run e2e
+      - name: Diagnostics
+        if: failure()
+        run: mise x -- scripts/e2e.sh diagnose
+      # The platform's footprint on a fresh cluster - what a laptop or VM needs
+      - name: Resource usage
+        if: always()
+        run: mise x -- kubectl top pods --all-namespaces --sort-by=memory --sum
+
+  # GHCR: sha-<commit> & branch tags, keyless cosign signature, signed SBOM attestation.
+  # Pull requests never publish; a manual run (workflow_dispatch) can, to test a branch before merging.
+  # Write access lives only here, and this job runs no repository code at build time - it pushes a tarball.
+  # Only verified images get published: lint, unit tests and E2E must pass first.
+  publish:
+    name: Publish image (${{ matrix.app }})
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [lint, test, images, e2e]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write # push images to GHCR
+      id-token: write # keyless signing: GitHub OIDC token -> short-lived Sigstore certificate
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, web]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Safe in a publishing job: only downloads are cached, and mise checks each against mise.lock
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mise/downloads-cas
+          key: mise-downloads-${{ runner.os }}-${{ hashFiles('mise.lock') }}
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.0
+          cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-${{ matrix.app }}
+          path: dist/${{ matrix.app }}/
+      - name: Log in to GHCR
+        run: mise x -- crane auth login ghcr.io --username "$ACTOR" --password-stdin <<<"$TOKEN"
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+      - name: Push, sign, attach SBOM
+        run: mise run image:publish "$APP"
+        env:
+          APP: ${{ matrix.app }}
+      - name: Log out of GHCR
+        if: always()
+        run: mise x -- crane auth logout ghcr.io
+
+  # A merge into main is a release: the next version from the commits since the last one (cog.toml, scripts/release.sh).
+  # After publish - the version goes onto images that exist & are signed. No new version if only chore, docs, ...
+  release:
+    name: Release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # the version tag & the GitHub Release
+      packages: write # the version tag on the images
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # all commits & tags: the version depends on what was released before
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mise/downloads-cas
+          key: mise-downloads-${{ runner.os }}-${{ hashFiles('mise.lock') }}
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.0
+          cache: false
+
+      - name: Log in to GHCR
+        run: mise x -- crane auth login ghcr.io --username "$ACTOR" --password-stdin <<<"$TOKEN"
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+      - name: Tag the version, publish the GitHub Release
+        run: |
+          # cog needs a git identity even for a tag. Repository-local, nothing is committed
+          git config user.name "github-actions[bot]"
+          git config user.email "41898141+github-actions[bot]@users.noreply.github.com"
+          mise run release:publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Log out of GHCR
+        if: always()
+        run: mise x -- crane auth logout ghcr.io
+
+  # Security tab = the log of known vulnerabilities on develop & main (pull requests get the job summary).
+  # A separate job: write access to security events, but it runs no repository code -
+  # the report job runs npm install scripts of third-party packages and gets a read-only token.
+  security-tab:
+    name: Publish to Security tab
+    if: github.event_name == 'push'
+    needs: [report, images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      security-events: write # upload SARIF to the Security tab
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: application-report
+          path: reports/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-report-*
+          path: reports/images/
+      # One category per application: each keeps its own list of alerts
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: reports/api/trivy.sarif
+          category: dependencies-api
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: reports/web/trivy.sarif
+          category: dependencies-web
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: reports/images/image-report-api/trivy.sarif
+          category: image-api
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: reports/images/image-report-web/trivy.sarif
+          category: image-web
+
+  # One required status check for branch protection, whatever jobs are added later
+  ci-ok:
+    name: CI OK
+    if: always()
+    needs: [lint, test, report, images, e2e, publish, release, security-tab]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      # "skipped" is fine (a job that doesn't apply to this event), failure & cancelled are not
+      - name: All jobs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "::error::a required job finished with: $result"; exit 1 ;;
+            esac
+          done

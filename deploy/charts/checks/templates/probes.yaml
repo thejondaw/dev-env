@@ -1,0 +1,26 @@
+# One Probe per check: Prometheus asks the exporter to call the target every interval
+{{- range .Values.checks }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: {{ $.Release.Name }}-{{ .name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "checks.labels" $ | nindent 4 }}
+spec:
+  interval: {{ $.Values.interval }}
+  module: {{ .module }}
+  prober:
+    url: {{ $.Release.Name }}-blackbox-exporter.{{ $.Release.Namespace }}.svc:9115
+  targets:
+    staticConfig:
+      static:
+        - http://{{ .service }}.{{ $.Release.Namespace }}.svc{{ .path }}
+      labels:
+        namespace: {{ $.Release.Namespace }}
+        check: {{ .name }}
+        {{- with .bug }}
+        bug: {{ . }}
+        {{- end }}
+{{- end }}

@@ -1,0 +1,25 @@
+# Alert rules live in rules/*.yaml as plain files: no Helm templating, so the alert templates in them
+# ($labels, $value) need no escaping. __NAMESPACE__ becomes the namespace of this release
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "checks.labels" . | nindent 4 }}
+spec:
+  {{- .Files.Get "rules/prometheus.yaml" | replace "__NAMESPACE__" .Release.Namespace | nindent 2 }}
+---
+# Log-based alerts: Loki's rule sidecar loads ConfigMaps labeled loki_rule from every namespace
+# (cluster/platform/loki.yaml). The file name must be unique across namespaces
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-loki-rules
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "checks.labels" . | nindent 4 }}
+    loki_rule: "1"
+data:
+  {{ .Release.Namespace }}-checks.yaml: |
+    {{- .Files.Get "rules/loki.yaml" | replace "__NAMESPACE__" .Release.Namespace | nindent 4 }}

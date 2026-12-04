@@ -1,0 +1,61 @@
+# Local Kubernetes cluster - k3s in containers (https://k3d.io/stable/usage/configfile/)
+#
+#   mise run up      # create or start
+#   mise run down    # delete (all data is lost)
+#
+# Production analog: a managed Kubernetes cluster. Same API, same manifests - only size differs.
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: dev-env
+
+# One node is enough on a laptop - production runs several, Helm values handle the difference
+servers: 1
+agents: 0
+
+# Kubernetes version - same minor as kubectl in .mise.toml.
+# Tag for humans, digest (multi-arch index) for reproducible clusters.
+image: docker.io/rancher/k3s:v1.37.2-k3s1@sha256:21ea6e0fac4e3930c2ce8aa40ddd41a8b18cb3e9a0222c030dc005e7e88c4332
+
+# Fixed subnet - k3d then gives nodes static IPs. Without it Podman assigns a new IP on every start,
+# k3s sees "node IP changed" and exits: the cluster can't survive "mise run stop" + "mise run up"
+subnet: "172.28.0.0/16"
+
+# Kubernetes API on a fixed port: a random one changes on restart (Podman) and breaks the kubeconfig
+kubeAPI:
+  hostIP: "127.0.0.1"
+  hostPort: "6550"
+
+ports:
+  # Ingress (Traefik, built into k3s): http://<app>.localhost:8080
+  # This machine only - apps with known vulnerabilities must not be reachable from the network.
+  # From another machine: SSH tunnel (README). Not port 80 - rootless containers can't bind ports below 1024
+  - port: 127.0.0.1:8080:80
+    nodeFilters:
+      - loadbalancer
+
+registries:
+  # Local image registry: Skaffold pushes images here, the cluster pulls them. Production analog: GHCR.
+  # Created by scripts/cluster.sh (engine-specific network), deleted together with the cluster.
+  # From the host: localhost:5001, inside the cluster: k3d-registry.localhost:5001
+  use:
+    - k3d-registry.localhost:5001
+  # Same image name on the host and inside the cluster: 127.0.0.1:5001/<app> (what Skaffold uses)
+  # and localhost:5001/<app> both resolve to the registry container
+  config: |
+    mirrors:
+      "127.0.0.1:5001":
+        endpoint:
+          - http://k3d-registry.localhost:5000
+      "localhost:5001":
+        endpoint:
+          - http://k3d-registry.localhost:5000
+
+options:
+  k3d:
+    wait: true
+    timeout: 180s
+  kubeconfig:
+    # Written to $KUBECONFIG - project-local (.kube/config), see .mise.toml
+    updateDefaultKubeconfig: true
+    switchCurrentContext: true

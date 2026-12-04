@@ -1,0 +1,72 @@
+# Synthetic checks & alerts for api and web, deployed next to them (one release per environment).
+# The applications have known bugs on purpose (README): checks marked with "bug" fail by design -
+# they prove the platform detects the bug. Alert rules: rules/*.yaml, Grafana dashboard: dashboards/
+
+blackboxExporter:
+  # Distroless: no shell, no package manager; runs as UID 65532.
+  # Docker Hub copy of quay.io/prometheus/blackbox-exporter (same digest) - a registry the scanner trusts
+  image: docker.io/prom/blackbox-exporter:v0.29.1-distroless@sha256:4d6d2d50ecabf3a0b10e8f6f5c4b14fc0c2326dcc2f7fe161668de722d5bf61e
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi
+  # Prometheus calls the exporter, the exporter calls the apps
+  prometheusNamespace: monitoring
+
+# How often every check runs
+interval: 30s
+
+# What a client expects - blackbox exporter modules (https://github.com/prometheus/blackbox_exporter/blob/master/CONFIGURATION.md)
+modules:
+  # The page shows the time from the database: web -> api -> PostgreSQL all work
+  page:
+    prober: http
+    timeout: 5s
+    http:
+      valid_status_codes: [200]
+      fail_if_body_not_matches_regexp: ["Welcome, it's \\d{4}-\\d{2}-\\d{2}T"]
+  # A missing page gets the app's own error page (with its layout), status 404
+  error_page:
+    prober: http
+    timeout: 5s
+    http:
+      valid_status_codes: [404]
+      fail_if_body_not_matches_regexp: ["stylesheets/style\\.css"]
+  # The API answers with the time from the database - within 5 s, not never
+  api_status:
+    prober: http
+    timeout: 5s
+    http:
+      valid_status_codes: [200]
+      fail_if_body_not_matches_regexp: ['"time"']
+  # The API returns every field web reads from it (apps/web/src/routes/index.js)
+  api_contract:
+    prober: http
+    timeout: 5s
+    http:
+      valid_status_codes: [200]
+      fail_if_body_not_matches_regexp: ['"request_uuid"']
+
+# name: Probe name & "check" label | service, path: target | bug: id of a known bug - the check fails on purpose
+checks:
+  - name: web-page
+    service: web
+    path: /
+    module: page
+  - name: web-error-page
+    service: web
+    path: /checks/missing-page
+    module: error_page
+    bug: web-error-handler
+  - name: api-status
+    service: api
+    path: /api/status
+    module: api_status
+  - name: api-contract
+    service: api
+    path: /api/status
+    module: api_contract
+    bug: api-request-uuid

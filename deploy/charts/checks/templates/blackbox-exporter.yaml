@@ -1,0 +1,117 @@
+# Blackbox exporter: on Prometheus' request, calls a URL like a client would and reports the result
+# (probe_success, probe_duration_seconds, probe_http_status_code)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-blackbox-exporter
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "checks.labels" . | nindent 4 }}
+data:
+  config.yml: |
+    modules:
+      {{- toYaml .Values.modules | nindent 6 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-blackbox-exporter
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "checks.labels" . | nindent 4 }}
+    {{- include "checks.exporterLabels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "checks.exporterLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "checks.labels" . | nindent 8 }}
+        {{- include "checks.exporterLabels" . | nindent 8 }}
+      annotations:
+        # New modules -> new pod: the exporter reads its config at start
+        checksum/config: {{ toYaml .Values.modules | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: blackbox-exporter
+          image: {{ .Values.blackboxExporter.image }}
+          imagePullPolicy: IfNotPresent
+          args: ["--config.file=/etc/blackbox_exporter/config.yml"]
+          ports:
+            - name: http
+              containerPort: 9115
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /-/healthy
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: http
+          resources:
+            {{- toYaml .Values.blackboxExporter.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/blackbox_exporter
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ .Release.Name }}-blackbox-exporter
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-blackbox-exporter
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "checks.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "checks.exporterLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: 9115
+      targetPort: http
+      protocol: TCP
+---
+# Only Prometheus asks for checks
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-blackbox-exporter
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "checks.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "checks.exporterLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.blackboxExporter.prometheusNamespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - port: http
+          protocol: TCP

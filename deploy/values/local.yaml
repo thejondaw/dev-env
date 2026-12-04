@@ -1,0 +1,9 @@
+# Local environment (k3d on a laptop) - applied on top of every release. Production: deploy/values/prod.yaml
+replicaCount: 1
+instances: 1
+
+storage:
+  size: 1Gi
+
+ingress:
+  host: web.localhost

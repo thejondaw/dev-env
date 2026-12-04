@@ -1,0 +1,78 @@
+# Metric alerts (Prometheus). Labels: severity; bug - id of a known bug (README), the alert fires by design.
+# Namespace in queries & labels: a placeholder set to the release namespace at deploy (templates/rules.yaml)
+groups:
+  - name: availability
+    rules:
+      - alert: WebPageBroken
+        expr: probe_success{namespace="__NAMESPACE__", check="web-page"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          namespace: __NAMESPACE__
+        annotations:
+          summary: The page doesn't show the time from the database
+          description: Synthetic check of {{ $labels.instance }} fails - web, the API or the database is down.
+
+      - alert: APINotAnswering
+        expr: probe_success{namespace="__NAMESPACE__", check="api-status"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          namespace: __NAMESPACE__
+        annotations:
+          summary: The API doesn't answer with the time from the database
+          description: >-
+            Synthetic check of {{ $labels.instance }} fails. If it takes the whole 5 s timeout, the API hangs:
+            on a database error it logs the error and never responds (known bug api-no-response, apps/api/src/app.js).
+
+      - alert: WebServerErrors
+        expr: |
+          sum(rate(traefik_service_requests_total{service="__NAMESPACE__-web-http@kubernetes", code=~"5.."}[5m]))
+            / sum(rate(traefik_service_requests_total{service="__NAMESPACE__-web-http@kubernetes"}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+          namespace: __NAMESPACE__
+        annotations:
+          summary: Visitors of web get errors
+          description: '{{ $value | humanizePercentage }} of requests through the ingress end with a 5xx status.'
+
+      - alert: AppContainerRestarted
+        expr: increase(kube_pod_container_status_restarts_total{namespace="__NAMESPACE__"}[15m]) > 0
+        labels:
+          severity: warning
+          namespace: __NAMESPACE__
+        annotations:
+          summary: Container {{ $labels.container }} restarted
+          description: >-
+            A crash or a failed liveness check. Known crash: web exits on an empty or unexpected API response
+            (body[0] of undefined, apps/web/src/routes/index.js). Logs before the crash:
+            kubectl logs -n {{ $labels.namespace }} {{ $labels.pod }} --previous
+
+  - name: known-bugs
+    rules:
+      - alert: WebErrorPageBroken
+        expr: probe_success{namespace="__NAMESPACE__", check="web-error-page"} == 0
+        for: 1m
+        labels:
+          severity: warning
+          namespace: __NAMESPACE__
+          bug: web-error-handler
+        annotations:
+          summary: A missing page gets a bare "Not Found" instead of the app's error page
+          description: >-
+            The error handler passes an object to res.render() instead of a template name and throws
+            (apps/web/src/app.js). Stack traces in Grafana: {app="web"} | stream="stderr"
+
+      - alert: APIResponseLacksRequestUUID
+        expr: probe_success{namespace="__NAMESPACE__", check="api-contract"} == 0
+        for: 1m
+        labels:
+          severity: warning
+          namespace: __NAMESPACE__
+          bug: api-request-uuid
+        annotations:
+          summary: The API response has no request_uuid, which web reads
+          description: >-
+            web passes body[0].request_uuid to the page (apps/web/src/routes/index.js),
+            the API never sends it (apps/api/src/app.js). Today the page doesn't show it - a broken contract waiting to surface.

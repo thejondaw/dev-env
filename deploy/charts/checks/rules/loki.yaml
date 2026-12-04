@@ -1,0 +1,58 @@
+# Log alerts (Loki ruler, LogQL), sent to the same Alertmanager. Labels as in prometheus.yaml.
+# Namespace in queries & labels: a placeholder set to the release namespace at deploy (templates/rules.yaml)
+groups:
+  - name: known-bugs-logs
+    rules:
+      - alert: WebErrorHandlerThrows
+        expr: sum(count_over_time({namespace="__NAMESPACE__", app="web"} | stream="stderr" |= "ERR_INVALID_ARG_TYPE" [5m])) > 0
+        labels:
+          severity: warning
+          namespace: __NAMESPACE__
+          bug: web-error-handler
+        annotations:
+          summary: The error handler of web throws
+          description: >-
+            {{ $value }} stack traces in 5 min: res.render() gets an object instead of a template name
+            (apps/web/src/app.js). Every error page request ends like this.
+
+      - alert: APIDatabaseErrors
+        expr: sum(count_over_time({namespace="__NAMESPACE__", app="api"} |~ "Error (acquiring client|executing query)" [5m])) > 0
+        labels:
+          severity: critical
+          namespace: __NAMESPACE__
+          bug: api-no-response
+        annotations:
+          summary: The API can't reach the database - and leaves requests hanging
+          description: >-
+            {{ $value }} errors in 5 min. The API logs the error and never responds (apps/api/src/app.js):
+            callers wait until their own timeout - web has none.
+
+      # PostgreSQL logs every login (deploy/charts/database, log_connections). User "app" - the owner of the
+      # database, the API logs in as it. Other users (the metrics exporter) connect on their own schedule
+      - alert: APIConnectionPerRequest
+        expr: >-
+          sum(rate({namespace="__NAMESPACE__", app="postgresql"} |= "connection authorized"
+          | json user="record.user_name" | user="app" [5m])) * 60 > 1
+        for: 5m
+        labels:
+          severity: warning
+          namespace: __NAMESPACE__
+          bug: api-connection-per-request
+        annotations:
+          summary: The API opens a new database connection for every request
+          description: >-
+            {{ $value | printf "%.0f" }} database logins per minute by the API - with a connection pool this stays near 0.
+            The API creates a pg.Pool per request (apps/api/src/app.js): every request pays for a TCP connection
+            and password hashing (SCRAM) - CPU & latency, and under load "too many clients".
+
+      - alert: DeprecatedNodeAPI
+        expr: sum by (app) (count_over_time({namespace="__NAMESPACE__"} |= "DeprecationWarning" [24h])) > 0
+        labels:
+          severity: info
+          namespace: __NAMESPACE__
+          bug: deprecated-node-api
+        annotations:
+          summary: '{{ $labels.app }} uses deprecated Node.js APIs'
+          description: >-
+            Printed once at start. Old dependencies (express 4.13) use APIs a future Node.js release may remove -
+            the app would break on a runtime upgrade.

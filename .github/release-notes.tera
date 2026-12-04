@@ -1,0 +1,7 @@
+{#- Release notes (cog changelog, scripts/release.sh): changes by type with links to the commits, no author names -#}
+{% for type, typed_commits in commits | sort(attribute="type") | group_by(attribute="type") -%}
+### {{ type | upper_first }}
+{% for commit in typed_commits -%}
+- {% if commit.breaking_change %}**Breaking:** {% endif %}{% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.summary }} ([{{ commit.id | truncate(length=7, end="") }}]({{ repository_url }}/commit/{{ commit.id }}))
+{% endfor %}
+{% endfor -%}
