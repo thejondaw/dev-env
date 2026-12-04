@@ -9,6 +9,7 @@ groups:
         for: 15m
         labels:
           severity: warning
+          namespace: '{{ $labels.dest_namespace }}'
         annotations:
           summary: '{{ $labels.name }} differs from Git for 15 min ({{ $labels.sync_status }})'
           description: >-
@@ -21,6 +22,8 @@ groups:
         for: 15m
         labels:
           severity: critical
+          # The namespace the app runs in, not Argo CD's: routed like the app's own alerts (prod -> Telegram)
+          namespace: '{{ $labels.dest_namespace }}'
         annotations:
           summary: '{{ $labels.name }} is {{ $labels.health_status }} for 15 min'
           description: >-

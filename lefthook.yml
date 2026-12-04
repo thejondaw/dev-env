@@ -25,6 +25,10 @@ pre-commit:
       glob: "*.sh"
       run: mise x -- shellcheck {staged_files}
 
+    - name: sops
+      glob: "*.enc.yaml"
+      run: mise run --output summary lint:sops
+
     - name: alert-rules
       glob: "deploy/{charts/checks,argocd}/rules/*.yaml"
       run: mise run --output summary lint:rules

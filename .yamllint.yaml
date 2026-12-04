@@ -5,6 +5,8 @@ ignore: |
   node_modules/
   # Helm templates are Go templates, not valid YAML until rendered
   **/templates/
+  # Written by sops: encrypted values & metadata in long lines (scripts/secrets.sh)
+  *.enc.yaml
 
 rules:
   # "---" at the top of every file is noise for config files

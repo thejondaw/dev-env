@@ -8,7 +8,8 @@
 #   ready   check the cluster & platform before a deploy (used by mise run deploy / dev)
 #   prod    Argo CD + namespace "prod" that follows the branch main (deploy/argocd). Try another branch:
 #           PROD_REVISION=<branch> PROD_IMAGE_TAG=<image tag, e.g. develop> mise run prod
-#   prod-remove  delete namespace prod's applications, keep Argo CD
+#           Telegram alerts too, if cluster/telegram/secret.enc.yaml can be decrypted (scripts/telegram.sh)
+#   prod-remove  delete namespace prod's applications & Telegram alerts, keep Argo CD
 #   urls    addresses of the web UIs and their admin passwords
 set -euo pipefail
 
@@ -108,6 +109,7 @@ install_prod() {
   log "Installing GitOps: Argo CD"
   install_release argocd argocd argo-cd https://argoproj.github.io/argo-helm \
     "$ARGOCD_CHART_VERSION" cluster/platform/argo-cd.yaml
+  scripts/telegram.sh apply
   log "Production: namespace prod follows ${revision} of github.com/${repository}"
   kubectl apply --server-side --field-manager=dev-env -f - >/dev/null <<EOF
 apiVersion: argoproj.io/v1alpha1
@@ -202,6 +204,7 @@ case "${1:-}" in
     exists || die "cluster '$NAME' does not exist"
     # The finalizers delete everything prod's applications deployed, databases included
     kubectl -n argocd delete application prod --ignore-not-found --wait=true --timeout=5m
+    scripts/telegram.sh remove
     log "Production removed. Argo CD stays: mise run prod brings prod back"
     ;;
   urls)
