@@ -55,7 +55,12 @@ jobs:
       # Squash merge turns the pull request title into the commit message on develop
       - name: Pull request title is a Conventional Commit
         if: github.event_name == 'pull_request'
-        run: mise x -- cog verify "$TITLE"
+        run: |
+          # cog prints the author next to the message and crashes without a git identity - runners have none.
+          # Repository-local, nothing is committed.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898141+github-actions[bot]@users.noreply.github.com"
+          mise x -- cog verify "$TITLE"
         env:
           TITLE: ${{ github.event.pull_request.title }}
 
