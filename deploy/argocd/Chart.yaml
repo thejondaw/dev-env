@@ -1,0 +1,5 @@
+apiVersion: v2
+name: argocd
+description: The applications of an environment as Argo CD Applications ("app of apps") - Argo CD keeps each one equal to Git
+type: application
+version: 0.1.0

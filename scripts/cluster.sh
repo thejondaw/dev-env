@@ -6,7 +6,10 @@
 #   down    delete the cluster & image registry - all data is lost
 #   status  show cluster, nodes & system pods
 #   ready   check the cluster & platform before a deploy (used by mise run deploy / dev)
-#   urls    Grafana, Prometheus & Alertmanager addresses and the Grafana admin password
+#   prod    Argo CD + namespace "prod" that follows the branch main (deploy/argocd). Try another branch:
+#           PROD_REVISION=<branch> PROD_IMAGE_TAG=<image tag, e.g. develop> mise run prod
+#   prod-remove  delete namespace prod's applications, keep Argo CD
+#   urls    addresses of the web UIs and their admin passwords
 set -euo pipefail
 
 CONFIG="cluster/k3d.yaml"
@@ -15,11 +18,12 @@ REGISTRY="registry.localhost" # container: k3d-registry.localhost
 REGISTRY_PORT="5001"
 APP_NAMESPACE="dev" # where Skaffold deploys the applications (skaffold.yaml)
 
-# Platform components installed into every cluster (stage 7: managed by Argo CD instead)
+# Platform components installed into every cluster by "up"; Argo CD by "prod" - it deploys the apps, not the platform
 MONITORING_CHART_VERSION="94.4.2" # kube-prometheus-stack: Prometheus Operator 0.95.2, Grafana 13.3.2
 LOKI_CHART_VERSION="7.7.0"        # Loki 3.6
 FLUENT_BIT_CHART_VERSION="0.59.0" # Fluent Bit 5.2.1
 CNPG_CHART_VERSION="0.29.2"       # operator 1.30.2
+ARGOCD_CHART_VERSION="10.20.4"    # Argo CD 3.6.4 - installed by "prod" only
 
 log() { printf '\033[36m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
@@ -91,6 +95,56 @@ install_platform() {
     "$CNPG_CHART_VERSION" cluster/platform/cloudnative-pg.yaml
 }
 
+# This repository on GitHub - Argo CD reads it over HTTPS (public, no credentials)
+github_repository() {
+  git remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##'
+}
+
+# Production: Argo CD, then the root Application - it renders deploy/argocd from Git, and that chart
+# lists the applications of prod. From then on Argo CD keeps prod equal to the branch (checks every minute)
+install_prod() {
+  local repository revision="${PROD_REVISION:-main}" image_tag="${PROD_IMAGE_TAG:-}"
+  repository="$(github_repository)"
+  log "Installing GitOps: Argo CD"
+  install_release argocd argocd argo-cd https://argoproj.github.io/argo-helm \
+    "$ARGOCD_CHART_VERSION" cluster/platform/argo-cd.yaml
+  log "Production: namespace prod follows ${revision} of github.com/${repository}"
+  kubectl apply --server-side --field-manager=dev-env -f - >/dev/null <<EOF
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prod
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: dev-env
+  # Deleting it deletes the applications of prod, and they - what they deployed
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io/foreground
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/${repository}.git
+    targetRevision: ${revision}
+    path: deploy/argocd
+    helm:
+      parameters:
+        - name: repoURL
+          value: https://github.com/${repository}.git
+        - name: targetRevision
+          value: ${revision}
+        - name: images.repository
+          value: ghcr.io/${repository,,}
+$([ -z "$image_tag" ] || printf '        - name: images.tag\n          value: "%s"\n' "$image_tag")
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+EOF
+}
+
 case "${1:-}" in
   up)
     preflight
@@ -138,6 +192,18 @@ case "${1:-}" in
     done
     die "CloudNativePG operator is not ready - run: mise run up (details: mise run doctor)"
     ;;
+  prod)
+    install_prod
+    log "Ready: Argo CD http://argocd.localhost:8080 (password: mise run grafana) | prod http://web.prod.localhost:8080"
+    log "First sync takes a few minutes: images from GHCR, 3 PostgreSQL instances one after another"
+    ;;
+  prod-remove)
+    preflight
+    exists || die "cluster '$NAME' does not exist"
+    # The finalizers delete everything prod's applications deployed, databases included
+    kubectl -n argocd delete application prod --ignore-not-found --wait=true --timeout=5m
+    log "Production removed. Argo CD stays: mise run prod brings prod back"
+    ;;
   urls)
     preflight
     exists || die "cluster '$NAME' does not exist - run: mise run up"
@@ -145,6 +211,12 @@ case "${1:-}" in
     printf 'Grafana       http://grafana.localhost:8080   dashboards without login; to save & change: admin / %s\n' "$password"
     printf 'Prometheus    http://prometheus.localhost:8080   targets, queries, alert rules\n'
     printf 'Alertmanager  http://alertmanager.localhost:8080   firing alerts, silences\n'
+    # Argo CD: only after "mise run prod". The chart generates the admin password into this Secret
+    if password="$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' 2>/dev/null)"; then
+      printf 'Argo CD       http://argocd.localhost:8080   prod applications without login; to sync & change: admin / %s\n' \
+        "$(base64 -d <<<"$password")"
+      printf 'Production    http://web.prod.localhost:8080\n'
+    fi
     ;;
   status)
     preflight
@@ -154,6 +226,6 @@ case "${1:-}" in
     kubectl get pods -n kube-system
     ;;
   *)
-    die "usage: $0 up|stop|down|status|ready|urls"
+    die "usage: $0 up|stop|down|status|ready|prod|prod-remove|urls"
     ;;
 esac

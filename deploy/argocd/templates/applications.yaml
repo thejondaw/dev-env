@@ -1,0 +1,48 @@
+{{- range .Values.apps }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ $.Values.namespace }}-{{ .name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/part-of: dev-env
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+  # Deleting the Application deletes what it deployed
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io/foreground
+spec:
+  project: default
+  source:
+    repoURL: {{ required "repoURL is required" $.Values.repoURL }}
+    targetRevision: {{ $.Values.targetRevision }}
+    path: deploy/charts/{{ .chart }}
+    helm:
+      # Names inside the charts come from the release name: Secret db-app, service api...
+      releaseName: {{ .name }}
+      # Relative to the chart: the same files Skaffold uses locally (skaffold.yaml)
+      valueFiles:
+        {{- with .values }}
+        - ../../values/{{ . }}
+        {{- end }}
+        - ../../values/{{ $.Values.environmentValues }}
+      {{- if .image }}
+      parameters:
+        - name: image.repository
+          value: {{ required "images.repository is required" $.Values.images.repository }}/{{ .image }}
+        - name: image.tag
+          value: {{ $.Values.images.tag | quote }}
+      {{- end }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ $.Values.namespace }}
+  syncPolicy:
+    # Git is the truth: changes are applied, removed resources deleted, manual edits in the cluster reverted
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # Server-side apply, as Helm does locally: Kubernetes tracks which fields each tool owns
+      - ServerSideApply=true
+{{- end }}

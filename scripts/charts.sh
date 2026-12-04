@@ -17,7 +17,8 @@ COMBINATIONS=(
   "web-prod       | prod | deploy/charts/app      | web.yaml prod.yaml"
   "web-dev-loop   | dev  | deploy/charts/app      | web.yaml local.yaml dev-loop.yaml"
   "checks-local   | dev  | deploy/charts/checks   | "
-  "checks-prod    | prod | deploy/charts/checks   | "
+  "checks-prod    | prod | deploy/charts/checks   | prod.yaml"
+  "argocd-prod    | argocd | deploy/argocd        | "
 )
 
 each() {
@@ -27,9 +28,12 @@ each() {
     read -r name <<<"$name"; read -r namespace <<<"$namespace"; read -r chart <<<"$chart"
     args=(--namespace "$namespace")
     for file in $files; do args+=(-f "deploy/values/${file}"); done
-    # Image is set by Skaffold (locally) or CI (production) - any value works for checks
+    # Set by Skaffold (locally) or Argo CD (production) - any value works for checks
     if [ "$chart" = "deploy/charts/app" ]; then
       args+=(--set image.repository=check --set image.tag=check)
+    fi
+    if [ "$chart" = "deploy/argocd" ]; then
+      args+=(--set repoURL=https://github.com/check/check.git --set images.repository=ghcr.io/check/check)
     fi
     case "$action" in
       lint)

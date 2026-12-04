@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Alert rules of deploy/charts/checks, validated the way the servers read them - before a deploy.
+# Alert rules (deploy/charts/checks/rules, deploy/argocd/rules), validated the way the servers read them - before a deploy.
 #   Prometheus: PromQL & alert templates (promtool)
 #   Loki:       LogQL (lokitool). Loki itself only logs a broken rule file and keeps running the old rules
 # Tool versions match the servers in the cluster (.mise.toml).
@@ -14,6 +14,6 @@ for file in prometheus loki; do
   sed 's/__NAMESPACE__/lint/g' "${RULES}/${file}.yaml" >"${tmp}/${file}.yaml"
 done
 
-promtool check rules "${tmp}/prometheus.yaml"
+promtool check rules "${tmp}/prometheus.yaml" deploy/argocd/rules/prometheus.yaml
 # --dry-run: report only - without it lokitool rewrites the file, formatted
 lokitool rules lint --dry-run "${tmp}/loki.yaml"

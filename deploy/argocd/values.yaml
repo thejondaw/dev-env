@@ -1,0 +1,34 @@
+# Argo CD renders this chart from Git (root Application "prod", created by "mise run prod" - scripts/cluster.sh)
+# and keeps every application below equal to the same commit. Change prod: merge into main.
+
+# Set by the root Application: this repository and the branch it follows
+repoURL: ""
+targetRevision: main
+namespace: prod
+# deploy/values/<file>, on top of each app's own values
+environmentValues: prod.yaml
+
+images:
+  # Set by the root Application: ghcr.io/<owner>/<repository>; image = <repository>/<app>
+  repository: ""
+  # CI builds & signs images from every commit of main (scripts/image.sh: tag sha-<first 7 characters>).
+  # Argo CD fills in the commit it deploys - prod runs images built from exactly that code.
+  # Right after a merge Argo CD may be faster than CI: pods wait for the image (ImagePullBackOff), old ones keep serving
+  tag: sha-$ARGOCD_APP_REVISION_SHORT
+
+# name: Helm release & Application <namespace>-<name> | chart: deploy/charts/<chart>
+# values: deploy/values/<file> | image: built from apps/<image>
+apps:
+  - name: db
+    chart: database
+    values: database.yaml
+  - name: api
+    chart: app
+    values: api.yaml
+    image: api
+  - name: web
+    chart: app
+    values: web.yaml
+    image: web
+  - name: checks
+    chart: checks
