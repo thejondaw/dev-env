@@ -130,15 +130,19 @@ disk_path="/"
 [ -d "${HOME}/.local/share/containers" ] && [[ "${DOCKER_HOST:-}" == *podman* ]] && disk_path="${HOME}/.local/share/containers"
 free_gb=$(( $(df -Pk "$disk_path" | awk 'NR==2 {print $4}') / 1024 / 1024 ))
 used_pct=$(df -Pk "$disk_path" | awk 'NR==2 {gsub("%",""); print $5}')
-if [ "$free_gb" -lt "$MIN_DISK_FREE_GB" ] || [ "$used_pct" -ge "$MAX_DISK_USED_PCT" ]; then
-  fail "disk ($disk_path): ${free_gb} GB free, ${used_pct}% used - Kubernetes evicts pods at ~90%"
-  hint "free space: docker system prune (unused images), or give the machine a bigger disk"
+disk_hints() {
+  hint "see what takes space: docker system df; remove unused images & build cache: docker system prune"
   if [ "$OS" = "ubuntu" ] && command -v vgs >/dev/null; then
     hint "Ubuntu Server gives the root volume half of the disk by default - check: sudo vgs" \
-         "if VFree > 0: sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv"
+         "if VFree > 0: sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv   # online, no data loss"
   fi
+}
+if [ "$free_gb" -lt "$MIN_DISK_FREE_GB" ] || [ "$used_pct" -ge "$MAX_DISK_USED_PCT" ]; then
+  fail "disk ($disk_path): ${free_gb} GB free, ${used_pct}% used - Kubernetes evicts pods at ~90%"
+  disk_hints
 elif [ "$free_gb" -lt "$REC_DISK_FREE_GB" ]; then
   warn "disk ($disk_path): ${free_gb} GB free - ${REC_DISK_FREE_GB} GB recommended, images & data grow"
+  disk_hints
 else
   ok "disk ($disk_path): ${free_gb} GB free, ${used_pct}% used"
 fi
@@ -172,7 +176,8 @@ if [ "$cluster_running" = 1 ]; then
     ok "CloudNativePG operator ready"
   else
     fail "CloudNativePG operator is not ready"
-    hint "mise run up   # re-installs the platform"
+    hint "machine or cluster just started? pods need a minute - run doctor again" \
+         "otherwise: mise run up   # re-installs the platform"
   fi
 else
   warn "'$CLUSTER' is not running - mise run up"
