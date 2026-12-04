@@ -20,6 +20,13 @@ resources:
   limits:
     memory: 512Mi
 
+# PostgreSQL settings (https://www.postgresql.org/docs/18/runtime-config.html)
+parameters:
+  # Every login in the log: user, database, client - an audit trail (CIS PostgreSQL Benchmark).
+  # The only per-user count of new connections: pg_stat_database counts sessions per database,
+  # and the metrics exporter opens some there too. "authorization" - successful logins (PostgreSQL 18)
+  log_connections: authorization
+
 # Only these apps (pod label app.kubernetes.io/name) can connect to PostgreSQL
 allowFromApps: []
 

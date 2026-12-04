@@ -76,17 +76,3 @@ groups:
           description: >-
             web passes body[0].request_uuid to the page (apps/web/src/routes/index.js),
             the API never sends it (apps/api/src/app.js). Today the page doesn't show it - a broken contract waiting to surface.
-
-      - alert: APIConnectionPerRequest
-        expr: sum(rate(cnpg_sessions_total{namespace="__NAMESPACE__", datname="app"}[5m])) * 60 > 1
-        for: 5m
-        labels:
-          severity: warning
-          namespace: __NAMESPACE__
-          bug: api-connection-per-request
-        annotations:
-          summary: The API opens a new database connection for every request
-          description: >-
-            {{ $value | printf "%.0f" }} new PostgreSQL sessions per minute - with a connection pool this stays near 0.
-            The API creates a pg.Pool per request (apps/api/src/app.js): every request pays for a TCP connection
-            and password hashing (SCRAM) - CPU & latency, and under load "too many clients".
