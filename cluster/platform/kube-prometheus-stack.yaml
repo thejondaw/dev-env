@@ -1,4 +1,4 @@
-# Metrics & alerts: Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter
+# Metrics & alerts: Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter. Logs: loki.yaml
 # (https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack)
 # Installed by "mise run up" (scripts/cluster.sh). Chart version is pinned in the script.
 # Trimmed for a laptop: one replica each, short retention, no scrapes of components k3s doesn't expose.
@@ -149,6 +149,12 @@ grafana:
           jsonData:
             handleGrafanaManagedAlerts: false
             implementation: prometheus
+        # Logs (cluster/platform/loki.yaml)
+        - name: Loki
+          type: loki
+          uid: loki
+          url: http://loki.monitoring:3100/
+          access: proxy
   # Grafana's own metrics: ~8k series, not needed here
   serviceMonitor:
     enabled: false

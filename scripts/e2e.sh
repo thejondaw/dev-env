@@ -75,6 +75,11 @@ no_target_down() { prometheus_query 'up == 0' 'length == 0'; }
 grafana_shows() { # dashboards open without login
   jq -e 'length > 0' >/dev/null <<<"$(ingress_get "$GRAFANA" /api/search --get --data-urlencode "query=$1")"
 }
+loki_has() { # loki_has <LogQL> <since, Unix ns> - through Grafana, like a person would query
+  jq -e '.data.result | length > 0' >/dev/null <<<"$(ingress_get "$GRAFANA" \
+    /api/datasources/proxy/uid/loki/loki/api/v1/query_range --get \
+    --data-urlencode "query=$1" --data-urlencode "start=$2")"
+}
 retry() { # retry <seconds> command... - the app may still be warming up
   local deadline=$((SECONDS + $1))
   shift
@@ -135,6 +140,17 @@ test_env() {
   check "Prometheus scrapes ingress metrics (Traefik)" retry 60 scrapes monitoring/traefik
   check "no scrape target is down" retry 60 no_target_down
   check "Grafana opens dashboards without login" grafana_shows CloudNativePG
+
+  # A request to a page that doesn't exist: web logs the request, and its broken error handler a stack trace
+  # Only entries from now on: earlier runs must not make these pass
+  local since marker
+  since="$(date +%s)000000000"
+  marker="e2e-$(date +%s)-${RANDOM}"
+  ingress_get "$WEB" "/${marker}" >/dev/null
+  check "web logs reach Loki & Grafana (Fluent Bit)" \
+    retry 60 loki_has "{namespace=\"${NS}\", app=\"web\"} |= \"${marker}\"" "$since"
+  check "a stack trace arrives as one entry, not one per line" \
+    retry 30 loki_has "{namespace=\"${NS}\", app=\"web\"} | stream=\"stderr\" |~ \"Error\" |~ \"\\n +at \"" "$since"
 
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     printf '## E2E in k3d\n\n| | Check |\n|---|---|\n' >>"$GITHUB_STEP_SUMMARY"
