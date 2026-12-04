@@ -1,0 +1,13 @@
+# Dev loop (mise run dev) - on top of local.yaml. The only difference from a local deployment:
+# Skaffold copies saved files into the running container, so the root filesystem must be writable.
+readOnlyRootFilesystem: false
+
+# More CPU for fast restarts: Node.js startup is CPU-bound, the production limit (250m) makes
+# every restart after a save ~3x slower
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: "1"
+    memory: 256Mi
