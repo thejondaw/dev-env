@@ -1,6 +1,6 @@
 # Build & deploy applications to the local cluster - https://skaffold.dev
 #
-#   mise run deploy   # build images, deploy database, api & web (namespace "dev")
+#   mise run deploy   # build images, deploy database, api, web & their checks (namespace "dev")
 #   mise run dev      # same + rebuild/redeploy on change, stream logs (stage 4b: sync on save)
 #
 # Images go to the local registry of the cluster (discovered automatically by Skaffold).
@@ -54,6 +54,11 @@ deploy:
           image.repository: "{{.IMAGE_REPO_web}}"
           # Tag + digest: the cluster runs exactly the image that was built
           image.tag: "{{.IMAGE_TAG_web}}{{with .IMAGE_DIGEST_web}}@{{.}}{{end}}"
+
+      # Synthetic checks & alerts for the apps, known bugs included
+      - name: checks
+        chartPath: deploy/charts/checks
+        namespace: dev
 
 profiles:
   # Dev loop - activated automatically by "skaffold dev" (mise run dev).

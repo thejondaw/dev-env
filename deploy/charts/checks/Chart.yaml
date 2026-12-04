@@ -1,0 +1,5 @@
+apiVersion: v2
+name: checks
+description: Synthetic checks & alerts for the applications - what a client of each app expects, and the known bugs
+type: application
+version: 0.1.0

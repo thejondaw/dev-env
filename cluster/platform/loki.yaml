@@ -29,6 +29,20 @@ loki:
   # Grafana's log pattern detection - not used here
   pattern_ingester:
     enabled: false
+  # Log alerts: LogQL rules -> the Alertmanager of kube-prometheus-stack.
+  # Rules come from ConfigMaps labeled loki_rule in any namespace (sidecar below), e.g. deploy/charts/checks
+  rulerConfig:
+    alertmanager_url: http://monitoring-kube-prometheus-alertmanager.monitoring:9093
+    evaluation_interval: 30s
+    enable_api: true
+    storage:
+      type: local
+      local:
+        directory: /rules
+    # Scratch space of the ruler - not the rules directory
+    rule_path: /var/loki/ruler-scratch
+    wal:
+      dir: /var/loki/ruler-wal
 
 singleBinary:
   replicas: 1
@@ -57,10 +71,18 @@ resultsCache:
 # nginx in front of Loki - with one instance, clients talk to it directly
 gateway:
   enabled: false
-# Watches ConfigMaps for alert rules - one more Python process (~75 MB), not used
+# Writes rules from ConfigMaps labeled loki_rule (any namespace) where the ruler reads them.
+# Without authentication Loki has one tenant, "fake": the ruler expects <directory>/<tenant>/<file>
 sidecar:
   rules:
-    enabled: false
+    searchNamespace: ALL
+    folder: /rules/fake
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
 # Self-tests that write synthetic logs all the time
 lokiCanary:
   enabled: false

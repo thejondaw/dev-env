@@ -2,7 +2,8 @@
 # End-to-end checks of the deployed environment.
 #
 #   test     "mise run e2e" - after "mise run deploy": the page through the ingress, the API,
-#            NetworkPolicies (allowed paths work, everything else is blocked), runtime hardening, observability.
+#            NetworkPolicies (allowed paths work, everything else is blocked), runtime hardening, observability,
+#            synthetic checks & alerts - every known bug of the apps must be detected.
 #            Not for "mise run dev": the dev loop relaxes hardening on purpose, those checks would fail
 #   deploy   CI: push dist/<app>/image.tar - the images built in this CI run - to the local registry
 #            and deploy exactly them with Skaffold (no rebuild). Locally "mise run deploy" does this job.
@@ -75,10 +76,31 @@ no_target_down() { prometheus_query 'up == 0' 'length == 0'; }
 grafana_shows() { # dashboards open without login
   jq -e 'length > 0' >/dev/null <<<"$(ingress_get "$GRAFANA" /api/search --get --data-urlencode "query=$1")"
 }
-loki_has() { # loki_has <LogQL> <since, Unix ns> - through Grafana, like a person would query
-  jq -e '.data.result | length > 0' >/dev/null <<<"$(ingress_get "$GRAFANA" \
-    /api/datasources/proxy/uid/loki/loki/api/v1/query_range --get \
-    --data-urlencode "query=$1" --data-urlencode "start=$2")"
+check_passes() { prometheus_query "probe_success{namespace=\"${NS}\", check=\"$1\"}" 'length > 0 and all(.value[1] == "1")'; }
+alert_active() { prometheus_query "ALERTS{namespace=\"${NS}\", alertname=\"$1\"}" 'length > 0'; } # pending or firing
+no_alert_active() { prometheus_query "ALERTS{namespace=\"${NS}\", alertname=~\"$1\"}" 'length == 0'; }
+loki_rules() { ingress_get "$GRAFANA" /api/datasources/proxy/uid/loki/prometheus/api/v1/rules; }
+log_alert_firing() { # Loki ruler
+  jq -e --arg name "$1" '[.data.groups[].rules[] | select(.name == $name and .state == "firing")] | length > 0' \
+    >/dev/null <<<"$(loki_rules)"
+}
+# shellcheck disable=SC2016 # $file is a jq variable
+rules_healthy() { # every rule of this namespace loaded & evaluated without errors, in Prometheus and in Loki
+  local filter='[.data.groups[] | select(.file | contains($file)) | .rules[]] | length > 0 and all(.health == "ok")'
+  jq -e --arg file "${NS}-checks" "$filter" >/dev/null <<<"$(ingress_get "$PROMETHEUS" /api/v1/rules)" &&
+    jq -e --arg file "${NS}-checks" "$filter" >/dev/null <<<"$(loki_rules)"
+}
+loki_query() { # loki_query <LogQL> <since, Unix ns> - through Grafana, like a person would query
+  ingress_get "$GRAFANA" /api/datasources/proxy/uid/loki/loki/api/v1/query_range --get \
+    --data-urlencode "query=$1" --data-urlencode "start=$2"
+}
+loki_has() { jq -e '.data.result | length > 0' >/dev/null <<<"$(loki_query "$@")"; }
+# A failed query must not pass for "nothing found"
+loki_has_none() { jq -e '.status == "success" and (.data.result | length == 0)' >/dev/null <<<"$(loki_query "$@")"; }
+loki_rules_loaded() {
+  # The ruler re-reads rule files every minute. A broken file is only logged - the old rules keep running
+  # and report "ok", so a bad change would go unnoticed. One error shows up in any 75 s window
+  loki_has_none '{namespace="monitoring", app="loki"} |= "unable to list rules"' "$(($(date +%s) - 75))000000000"
 }
 retry() { # retry <seconds> command... - the app may still be warming up
   local deadline=$((SECONDS + $1))
@@ -102,10 +124,11 @@ runs_hardened() { # UID 10001 and a read-only root filesystem, as the chart asks
 
 test_env() {
   kubectl -n "$NS" get deploy api web >/dev/null 2>&1 || die "applications are not deployed - run: mise run deploy"
-  local api_ip web_ip db_ip image
+  local api_ip web_ip db_ip checks_ip image
   api_ip="$(service_ip api)"
   web_ip="$(service_ip web)"
   db_ip="$(service_ip db-rw)"
+  checks_ip="$(service_ip checks-blackbox-exporter)"
 
   # A pod without application labels: what an attacker gets after breaking into any other workload.
   # Uses the api image - already on the node, no third-party image.
@@ -129,6 +152,7 @@ test_env() {
   check "other pod -> web: blocked (only through the ingress)" not connect pod/e2e-intruder "$web_ip" 80
   check "other pod -> database: blocked" not connect pod/e2e-intruder "$db_ip" 5432
   check "other pod -> database metrics: blocked (Prometheus only)" not connect pod/e2e-intruder "$db_ip" 9187
+  check "other pod -> synthetic checks: blocked (Prometheus only)" not connect pod/e2e-intruder "$checks_ip" 9115
 
   echo "Runtime hardening"
   check "api runs as UID 10001 with a read-only root filesystem" runs_hardened api
@@ -151,6 +175,24 @@ test_env() {
     retry 60 loki_has "{namespace=\"${NS}\", app=\"web\"} |= \"${marker}\"" "$since"
   check "a stack trace arrives as one entry, not one per line" \
     retry 30 loki_has "{namespace=\"${NS}\", app=\"web\"} | stream=\"stderr\" |~ \"Error\" |~ \"\\n +at \"" "$since"
+
+  # deploy/charts/checks. Fresh cluster: Prometheus picks up new checks & rules within a minute or two
+  echo "Synthetic checks & alerts"
+  check "check passes: the page shows the time from the database" retry 180 check_passes web-page
+  check "check passes: the API answers with the time from the database" retry 60 check_passes api-status
+  check "alert rules load & evaluate without errors (Prometheus & Loki)" retry 120 rules_healthy
+  check "Loki loaded every rule file (a broken one keeps old rules running)" loki_rules_loaded
+  check "no availability alert (page, API, server errors)" no_alert_active 'WebPageBroken|APINotAnswering|WebServerErrors'
+
+  # The bugs are in the apps on purpose (README) - the platform must see each of them.
+  # Pending counts: the rule matches, "for" only delays the notification
+  echo "Known bugs - detected"
+  check "web: a missing page gets no error page (synthetic check)" retry 120 alert_active WebErrorPageBroken
+  check "web: the error handler throws (logs)" retry 180 log_alert_firing WebErrorHandlerThrows
+  check "api: the response lacks request_uuid that web reads (synthetic check)" \
+    retry 120 alert_active APIResponseLacksRequestUUID
+  check "api: a new database connection per request (PostgreSQL sessions)" \
+    retry 180 alert_active APIConnectionPerRequest
 
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     printf '## E2E in k3d\n\n| | Check |\n|---|---|\n' >>"$GITHUB_STEP_SUMMARY"

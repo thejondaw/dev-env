@@ -25,6 +25,10 @@ pre-commit:
       glob: "*.sh"
       run: mise x -- shellcheck {staged_files}
 
+    - name: alert-rules
+      glob: "deploy/charts/checks/rules/*.yaml"
+      run: mise run --output summary lint:rules
+
     - name: workflows
       glob: ".github/workflows/*.{yml,yaml}"
       run: mise x -- actionlint {staged_files} && mise x -- zizmor --no-progress --offline {staged_files}
@@ -59,6 +63,7 @@ pre-push:
         - "deploy/**"
         - "**/Dockerfile*"
         - ".trivyignore.yaml"
+        - ".trivy/**"
       run: mise run --output summary lint:iac
 
     # Unit tests; known bugs are marked test.failing and don't fail the run.

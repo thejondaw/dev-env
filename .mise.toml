@@ -44,6 +44,11 @@ jq = "1.8.2"
 cosign = "3.1.6"
 # Registry client: pushes an image tarball, returns the digest computed by the registry
 crane = "0.22.1"
+# Alert rule validators (deploy/charts/checks/rules) - same versions as the servers in the cluster:
+# promtool from Prometheus, lokitool from Loki
+"aqua:prometheus/prometheus" = "3.16.0"
+# The Loki release has many binaries: the asset is chosen per platform
+"github:grafana/loki" = { version = "3.6.11", bin = "lokitool", platforms = { linux-x64 = { asset_pattern = "lokitool-linux-amd64.zip" }, linux-arm64 = { asset_pattern = "lokitool-linux-arm64.zip" }, macos-x64 = { asset_pattern = "lokitool-darwin-amd64.zip" }, macos-arm64 = { asset_pattern = "lokitool-darwin-arm64.zip" }, windows-x64 = { asset_pattern = "lokitool-windows-amd64.exe.zip" } } }
 # YAML linter (Python package, installed with uv)
 uv = "0.13.12"
 "pipx:yamllint" = "1.38.0"
@@ -171,6 +176,10 @@ run = "zizmor --no-progress .github/workflows"
 description = "Scan the whole git history for secrets (gitleaks)"
 run = "gitleaks git --redact --no-banner"
 
+[tasks."lint:rules"]
+description = "Validate alert rules: PromQL & templates (promtool), LogQL (lokitool)"
+run = "scripts/rules.sh"
+
 [tasks."lint:helm"]
 description = "Lint Helm charts with every values combination (scripts/charts.sh)"
 run = "scripts/charts.sh lint"
@@ -179,7 +188,7 @@ run = "scripts/charts.sh lint"
 description = "Scan rendered Kubernetes manifests & Dockerfiles for misconfigurations (Trivy)"
 run = [
   "scripts/charts.sh scan",
-  "trivy config --quiet --skip-check-update --exit-code 1 --ignorefile .trivyignore.yaml apps",
+  "trivy config --quiet --skip-check-update --exit-code 1 --ignorefile .trivyignore.yaml --config-data .trivy apps",
 ]
 
 [tasks.e2e]
