@@ -5,6 +5,7 @@
 #   mise run lint     # platform code - blocks the merge
 #   mise run test     # unit tests of the applications
 #   mise run report   # application findings - logged, never block (known bugs are not fixed)
+#   mise run image:build <app>   # production images: built & scanned always, published from develop & main
 name: CI
 
 on:
@@ -118,13 +119,104 @@ jobs:
           path: reports/
           retention-days: 30
 
+  # Production images. Built & scanned on every run; the very same tarball is published - no rebuild
+  images:
+    name: Image (${{ matrix.app }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, web]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mise/downloads-cas
+          key: mise-downloads-${{ runner.os }}-${{ hashFiles('mise.lock') }}
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.0
+          cache: false
+
+      - name: Build, SBOM, scan
+        run: mise run image:build "$APP"
+        env:
+          APP: ${{ matrix.app }}
+      - name: Job summary
+        run: cat "reports/images/${APP}/summary.md" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          APP: ${{ matrix.app }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ matrix.app }}
+          path: dist/${{ matrix.app }}/
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-report-${{ matrix.app }}
+          path: reports/images/${{ matrix.app }}/
+          retention-days: 30
+
+  # GHCR: sha-<commit> & branch tags, keyless cosign signature, signed SBOM attestation.
+  # Pull requests never publish; a manual run (workflow_dispatch) can, to test a branch before merging.
+  # Write access lives only here, and this job runs no repository code at build time - it pushes a tarball.
+  publish:
+    name: Publish image (${{ matrix.app }})
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write # push images to GHCR
+      id-token: write # keyless signing: GitHub OIDC token -> short-lived Sigstore certificate
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, web]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Safe in a publishing job: only downloads are cached, and mise checks each against mise.lock
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mise/downloads-cas
+          key: mise-downloads-${{ runner.os }}-${{ hashFiles('mise.lock') }}
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.0
+          cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-${{ matrix.app }}
+          path: dist/${{ matrix.app }}/
+      - name: Log in to GHCR
+        run: mise x -- crane auth login ghcr.io --username "$ACTOR" --password-stdin <<<"$TOKEN"
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+      - name: Push, sign, attach SBOM
+        run: mise run image:publish "$APP"
+        env:
+          APP: ${{ matrix.app }}
+      - name: Log out of GHCR
+        if: always()
+        run: mise x -- crane auth logout ghcr.io
+
   # Security tab = the log of known vulnerabilities on develop & main (pull requests get the job summary).
   # A separate job: write access to security events, but it runs no repository code -
   # the report job runs npm install scripts of third-party packages and gets a read-only token.
   security-tab:
     name: Publish to Security tab
     if: github.event_name == 'push'
-    needs: report
+    needs: [report, images]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -138,6 +230,10 @@ jobs:
         with:
           name: application-report
           path: reports/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-report-*
+          path: reports/images/
       # One category per application: each keeps its own list of alerts
       - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
@@ -147,12 +243,20 @@ jobs:
         with:
           sarif_file: reports/web/trivy.sarif
           category: dependencies-web
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: reports/images/image-report-api/trivy.sarif
+          category: image-api
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: reports/images/image-report-web/trivy.sarif
+          category: image-web
 
   # One required status check for branch protection, whatever jobs are added later
   ci-ok:
     name: CI OK
     if: always()
-    needs: [lint, test, report, security-tab]
+    needs: [lint, test, report, images, publish, security-tab]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions: {}

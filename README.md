@@ -159,11 +159,27 @@ run any of them locally to reproduce a CI failure:
 | Lint platform code | `mise run lint` | YAML, Dockerfiles, shell scripts, Helm charts, misconfigurations (Trivy on rendered manifests - what the cluster really gets), GitHub workflows, secrets in the whole git history; pull request title is a Conventional Commit (it becomes the squash commit message) |
 | Unit tests | `mise run test` | both applications |
 | Application report | `mise run report` | ESLint & vulnerable dependencies (Trivy) - **logged, never blocks**: job summary, artifact `application-report`, [Security tab](../../security/code-scanning) for `develop` & `main` |
+| Image (api, web) | `mise run image:build <app>` | production stage of the Dockerfile, SBOM (CycloneDX), base image vulnerabilities (report only) |
+| Publish image | - | `develop` & `main` only (or a manual run): push to GHCR, keyless signature & signed SBOM - see below |
 | CI OK | - | all jobs above passed - the single required check for merging |
 
 Workflow security: actions pinned to commit SHAs, read-only token, no credentials left in the checkout,
 tool downloads checked against `mise.lock`, workflows audited by [zizmor](https://docs.zizmor.sh).
 Only the job that publishes to the Security tab can write security events, and it runs no repository code.
+
+### Images
+
+`ghcr.io/thejondaw/dev-env/<app>` with tags `sha-<commit>` (immutable) and the branch name (moves) - deploy by digest.
+The published image is the very tarball CI built and scanned - no rebuild between the scan and the registry.
+Signed with [cosign](https://docs.sigstore.dev) keyless: no signing keys exist, the signature certifies
+"built by `.github/workflows/ci.yml` of this repository". Check it (the exact command is in the job summary):
+
+```sh
+cosign verify ghcr.io/thejondaw/dev-env/api@sha256:<digest> \
+  --certificate-identity 'https://github.com/thejondaw/dev-env/.github/workflows/ci.yml@refs/heads/develop' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+cosign verify-attestation --type cyclonedx ...   # same flags - the signed SBOM
+```
 
 Scanner exceptions live next to the code, each with a reason: [`.hadolint.yaml`](.hadolint.yaml), [`.trivyignore.yaml`](.trivyignore.yaml).
 
@@ -194,7 +210,7 @@ browser -> web -> api -> PostgreSQL
 | Toolchain | mise | CI runner image |
 | Git hooks | lefthook | first stage of CI |
 | Kubernetes | k3d (k3s in containers) | managed Kubernetes |
-| Registry | k3d registry | GHCR |
+| Registry | k3d registry | GHCR (signed images, SBOM) |
 | Ingress | Traefik | cloud load balancer + ingress |
 | Deploy | Helm (one chart, values per environment) | same chart |
 | Dev loop | Skaffold + `node --watch` + file sync | - |
@@ -211,7 +227,7 @@ browser -> web -> api -> PostgreSQL
 - [x] 2. Local quality gate - lefthook
 - [x] 3. Cluster - k3d, registry, Traefik
 - [x] 4. Dev loop - Helm, Skaffold, CloudNativePG
-- [ ] 5. CI - GitHub Actions (lint, unit tests, application report, branch protection done; next: images, E2E in k3d)
+- [ ] 5. CI - GitHub Actions (lint, unit tests, application report, branch protection, signed images done; next: E2E in k3d)
 - [ ] 6. Bug detection - Prometheus, Loki, Grafana, alerts
 - [ ] 7. "Production" - Argo CD, SOPS, releases
 
