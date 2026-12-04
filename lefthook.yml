@@ -53,6 +53,14 @@ pre-push:
       glob: "deploy/**"
       run: mise run --output summary lint:helm
 
+    # Misconfigurations in what the cluster really gets (rendered charts) & Dockerfiles
+    - name: iac
+      glob:
+        - "deploy/**"
+        - "**/Dockerfile*"
+        - ".trivyignore.yaml"
+      run: mise run --output summary lint:iac
+
     # Unit tests; known bugs are marked test.failing and don't fail the run.
     # Full output only on failure - passing tests print logs & stack traces of the known bugs
     - name: unit-tests
