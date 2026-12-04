@@ -1,0 +1,6 @@
+# Dockerfile linter config - https://github.com/hadolint/hadolint
+ignored:
+  # Pin versions in apk add: Alpine keeps only the latest package version per release,
+  # a pinned version disappears and breaks the build. Reproducibility comes from the base image
+  # pinned by digest instead.
+  - DL3018

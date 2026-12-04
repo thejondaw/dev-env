@@ -42,6 +42,8 @@ uv = "0.13.12"
 KUBECONFIG = "{{config_root}}/.kube/config"
 # Container engine for k3d & Skaffold: Docker or rootless Podman (sets DOCKER_HOST for Podman)
 _.source = "{{config_root}}/scripts/container-engine.sh"
+# Skaffold settings from the repository: no telemetry to Google, no prompts (.skaffold/config)
+SKAFFOLD_CONFIG = "{{config_root}}/.skaffold/config"
 
 [settings]
 # Record versions & checksums of downloaded tools in mise.lock (supply chain: detect tampered binaries)
@@ -116,6 +118,11 @@ description = "Build images & deploy database, api, web to the local cluster (ht
 depends = ["setup:tools"]
 run = "skaffold run"
 
+[tasks.dev]
+description = "Dev loop: deploy & watch - a saved file is in the cluster in seconds, logs streamed (Ctrl+C to stop)"
+depends = ["setup:tools"]
+run = "skaffold dev"
+
 [tasks.undeploy]
 description = "Remove applications & database from the local cluster (cluster keeps running)"
 run = "skaffold delete"
@@ -129,6 +136,7 @@ run = [
   "helm lint --strict deploy/charts/app -f deploy/values/api.yaml -f deploy/values/prod.yaml --set image.repository=api,image.tag=lint",
   "helm lint --strict deploy/charts/app -f deploy/values/web.yaml -f deploy/values/local.yaml --set image.repository=web,image.tag=lint",
   "helm lint --strict deploy/charts/app -f deploy/values/web.yaml -f deploy/values/prod.yaml --set image.repository=web,image.tag=lint",
+  "helm lint --strict deploy/charts/app -f deploy/values/web.yaml -f deploy/values/local.yaml -f deploy/values/dev-loop.yaml --set image.repository=web,image.tag=lint",
 ]
 
 [tasks.test]

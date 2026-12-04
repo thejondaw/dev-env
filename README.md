@@ -54,11 +54,16 @@ sudo usermod -aG docker $USER   # then log out & back in
 
 ```sh
 mise run up       # local cluster + platform (~1-2 min first time, ~15 s after "stop")
-mise run deploy   # build images, deploy PostgreSQL, api & web
-                  # open http://web.localhost:8080
+mise run dev      # dev loop: deploy PostgreSQL, api & web, then watch your changes
+                  # open http://web.localhost:8080, edit apps/*/src - the page updates in ~2 s
 mise run stop     # free RAM, keep data
 mise run down     # delete everything
 ```
+
+**System requirements:** 4 GB RAM, 25 GB free disk. Kubernetes evicts pods when the disk is ~90% full.
+
+> Ubuntu Server with LVM gives the root volume only half of the disk by default.
+> Check `sudo vgs` - if `VFree` is not 0: `sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv`
 
 <details>
 <summary>NixOS</summary>
@@ -102,6 +107,15 @@ deploy/
 
 [`skaffold.yaml`](skaffold.yaml) builds the images, pushes them to the local registry and deploys
 three Helm releases to the `dev` namespace: `db`, `api`, `web`.
+
+| Task | Image | On change |
+|---|---|---|
+| `mise run dev` | `dev` stage of the Dockerfile | `src/**` - file copied into the container, node restarts (~2 s, no rebuild); anything else - rebuild |
+| `mise run deploy` | production stage (same as CI) | one-off deploy |
+| `mise run undeploy` | - | remove the releases, keep the cluster |
+
+`mise run dev` streams logs of both apps; Ctrl+C removes the releases (database included).
+Skaffold settings live in [`.skaffold/config`](.skaffold/config): no usage data is sent to Google.
 
 | Security | |
 |---|---|
@@ -162,7 +176,7 @@ browser -> web -> api -> PostgreSQL
 - [x] 1. Toolchain - mise
 - [x] 2. Local quality gate - lefthook
 - [x] 3. Cluster - k3d, registry, Traefik
-- [ ] 4. Dev loop - Helm, Skaffold, CloudNativePG
+- [x] 4. Dev loop - Helm, Skaffold, CloudNativePG
 - [ ] 5. CI - GitHub Actions
 - [ ] 6. Bug detection - Prometheus, Loki, Grafana, alerts
 - [ ] 7. "Production" - Argo CD, SOPS, releases
