@@ -48,8 +48,8 @@ mise run report   # known bugs of the applications: ESLint & vulnerable dependen
 (a system service: mise can't and shouldn't install it). On Ubuntu:
 
 ```sh
-sudo apt install -y docker.io
-sudo usermod -aG docker $USER   # then log out & back in
+sudo apt install -y docker.io docker-buildx   # buildx: BuildKit builder, Ubuntu ships it separately
+sudo usermod -aG docker $USER                 # then log out & back in
 ```
 
 Then check the environment - Docker access, RAM, disk, ports - with fix hints for your OS:
@@ -67,6 +67,19 @@ mise run dev      # dev loop: deploy PostgreSQL, api & web, then watch your chan
 mise run stop     # free RAM, keep data
 mise run down     # delete everything
 ```
+
+**Cluster on another machine** (a VM, a home server)? The ingress listens on that machine's localhost only -
+the applications have known vulnerabilities and must not be reachable from the network.
+Open an SSH tunnel from your laptop and use the same kind of URL:
+
+```sh
+ssh -N -L 8081:localhost:8080 user@vm-address   # keep it open; Ctrl+C closes the tunnel
+# browser on your laptop: http://web.localhost:8081
+```
+
+- `*.localhost` always resolves to your own machine, so the request goes into the tunnel
+- `http://<vm-ip>:8080` doesn't work on purpose: the port isn't open to the network, and the ingress routes by host name
+- `8081` on your side in case your laptop runs its own cluster on `8080`; any free port works
 
 **System requirements:** 4 GB RAM (8 GB with observability), 25 GB disk.
 Kubernetes evicts pods when the disk is ~90% full. `mise run doctor` checks all of it;
@@ -96,7 +109,7 @@ Defined in [`cluster/k3d.yaml`](cluster/k3d.yaml): one-node [k3s](https://k3s.io
 | What | Address |
 |---|---|
 | Web application | `http://web.localhost:8080` |
-| Ingress (Traefik) | `http://<app>.localhost:8080` |
+| Ingress (Traefik) | `http://<app>.localhost:8080` - this machine only (other machines: SSH tunnel, see above) |
 | Image registry | `127.0.0.1:5001` - same image name on the host and inside the cluster |
 | Kubernetes API | `127.0.0.1:6550`, kubeconfig in `.kube/config` (project-local) |
 
@@ -159,11 +172,27 @@ run any of them locally to reproduce a CI failure:
 | Lint platform code | `mise run lint` | YAML, Dockerfiles, shell scripts, Helm charts, misconfigurations (Trivy on rendered manifests - what the cluster really gets), GitHub workflows, secrets in the whole git history; pull request title is a Conventional Commit (it becomes the squash commit message) |
 | Unit tests | `mise run test` | both applications |
 | Application report | `mise run report` | ESLint & vulnerable dependencies (Trivy) - **logged, never blocks**: job summary, artifact `application-report`, [Security tab](../../security/code-scanning) for `develop` & `main` |
+| Image (api, web) | `mise run image:build <app>` | production stage of the Dockerfile, SBOM (CycloneDX), base image vulnerabilities (report only) |
+| Publish image | - | `develop` & `main` only (or a manual run): push to GHCR, keyless signature & signed SBOM - see below |
 | CI OK | - | all jobs above passed - the single required check for merging |
 
 Workflow security: actions pinned to commit SHAs, read-only token, no credentials left in the checkout,
 tool downloads checked against `mise.lock`, workflows audited by [zizmor](https://docs.zizmor.sh).
 Only the job that publishes to the Security tab can write security events, and it runs no repository code.
+
+### Images
+
+`ghcr.io/thejondaw/dev-env/<app>` with tags `sha-<commit>` (immutable) and the branch name (moves) - deploy by digest.
+The published image is the very tarball CI built and scanned - no rebuild between the scan and the registry.
+Signed with [cosign](https://docs.sigstore.dev) keyless: no signing keys exist, the signature certifies
+"built by `.github/workflows/ci.yml` of this repository". Check it (the exact command is in the job summary):
+
+```sh
+cosign verify ghcr.io/thejondaw/dev-env/api@sha256:<digest> \
+  --certificate-identity 'https://github.com/thejondaw/dev-env/.github/workflows/ci.yml@refs/heads/develop' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+cosign verify-attestation --type cyclonedx ...   # same flags - the signed SBOM
+```
 
 Scanner exceptions live next to the code, each with a reason: [`.hadolint.yaml`](.hadolint.yaml), [`.trivyignore.yaml`](.trivyignore.yaml).
 
@@ -194,7 +223,7 @@ browser -> web -> api -> PostgreSQL
 | Toolchain | mise | CI runner image |
 | Git hooks | lefthook | first stage of CI |
 | Kubernetes | k3d (k3s in containers) | managed Kubernetes |
-| Registry | k3d registry | GHCR |
+| Registry | k3d registry | GHCR (signed images, SBOM) |
 | Ingress | Traefik | cloud load balancer + ingress |
 | Deploy | Helm (one chart, values per environment) | same chart |
 | Dev loop | Skaffold + `node --watch` + file sync | - |
@@ -211,7 +240,7 @@ browser -> web -> api -> PostgreSQL
 - [x] 2. Local quality gate - lefthook
 - [x] 3. Cluster - k3d, registry, Traefik
 - [x] 4. Dev loop - Helm, Skaffold, CloudNativePG
-- [ ] 5. CI - GitHub Actions (lint, unit tests, application report, branch protection done; next: images, E2E in k3d)
+- [ ] 5. CI - GitHub Actions (lint, unit tests, application report, branch protection, signed images done; next: E2E in k3d)
 - [ ] 6. Bug detection - Prometheus, Loki, Grafana, alerts
 - [ ] 7. "Production" - Argo CD, SOPS, releases
 

@@ -49,6 +49,17 @@ install_engine_hint() {
   esac
 }
 
+# Docker without buildx (Ubuntu's docker.io) falls back to the deprecated legacy builder
+install_buildx_hint() {
+  case "$OS" in
+    ubuntu|debian|pop|linuxmint) hint "sudo apt install -y docker-buildx" ;;
+    fedora|rhel|centos|rocky|almalinux) hint "sudo dnf install -y docker-buildx" ;;
+    arch|manjaro|endeavouros) hint "sudo pacman -S docker-buildx" ;;
+    nixos) hint "environment.systemPackages = [ pkgs.docker-buildx ];" ;;
+    *) hint "https://docs.docker.com/go/buildx/" ;;
+  esac
+}
+
 echo "Toolchain"
 ok "mise $(mise --version 2>/dev/null | cut -d' ' -f1)"
 missing="$(mise ls --current --missing 2>/dev/null | awk '{print $1}' | tr '\n' ' ')"
@@ -62,6 +73,10 @@ fi
 echo "Container engine"
 if k3d runtime-info >/dev/null 2>&1; then
   ok "reachable (${DOCKER_HOST:-unix:///var/run/docker.sock})"
+  if command -v docker >/dev/null && [[ "${DOCKER_HOST:-}" != *podman* ]] && ! docker buildx version >/dev/null 2>&1; then
+    warn "Docker without buildx - builds use the deprecated legacy builder (slower, no BuildKit cache)"
+    install_buildx_hint
+  fi
 elif [ -S /var/run/docker.sock ] && [ ! -w /var/run/docker.sock ]; then
   # The most common case right after installing Docker
   fail "Docker is installed, but you have no access to /var/run/docker.sock"

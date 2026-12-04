@@ -28,8 +28,9 @@ kubeAPI:
 
 ports:
   # Ingress (Traefik, built into k3s): http://<app>.localhost:8080
-  # Not port 80 - rootless containers can't bind ports below 1024
-  - port: 8080:80
+  # This machine only - apps with known vulnerabilities must not be reachable from the network.
+  # From another machine: SSH tunnel (README). Not port 80 - rootless containers can't bind ports below 1024
+  - port: 127.0.0.1:8080:80
     nodeFilters:
       - loadbalancer
 

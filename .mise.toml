@@ -40,6 +40,10 @@ zizmor = "1.33.1"
 trivy = "0.77.0"
 # JSON processor - report summaries, GitHub API
 jq = "1.8.2"
+# Container image signing & SBOM attestations (Sigstore, keyless in CI)
+cosign = "3.1.6"
+# Registry client: pushes an image tarball, returns the digest computed by the registry
+crane = "0.22.1"
 # YAML linter (Python package, installed with uv)
 uv = "0.13.12"
 "pipx:yamllint" = "1.38.0"
@@ -186,6 +190,15 @@ run = [
 description = "Application report: ESLint findings & vulnerable dependencies - logged, never fails (reports/)"
 depends = ["setup:deps:*"]
 run = "scripts/report.sh"
+
+[tasks."image:build"]
+description = "Build an application image like CI: production stage, SBOM, base image scan (Docker; mise run image:build api)"
+run = "scripts/image.sh build"
+
+[tasks."image:publish"]
+description = "Push a built image, sign it & attach the SBOM (CI; needs crane auth login)"
+hide = true
+run = "scripts/image.sh publish"
 
 [tasks."github:rulesets"]
 description = "Apply branch protection from .github/rulesets/ to GitHub (maintainers, needs gh)"
