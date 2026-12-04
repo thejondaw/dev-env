@@ -137,13 +137,28 @@ Installed automatically when you enter the directory ([lefthook](https://lefthoo
 
 | Hook | Checks | On failure |
 |---|---|---|
-| `pre-commit` | secrets (gitleaks), YAML (yamllint), Dockerfiles (hadolint), shell scripts (shellcheck) | **blocks** the commit |
+| `pre-commit` | secrets (gitleaks), YAML (yamllint), Dockerfiles (hadolint), shell scripts (shellcheck), GitHub workflows (actionlint, zizmor) | **blocks** the commit |
 | `pre-commit` | application code (ESLint) | report only |
 | `commit-msg` | [Conventional Commits](https://www.conventionalcommits.org) (cocogitto) | **blocks** the commit |
 | `pre-push` | Helm charts (helm lint, local & prod values) | **blocks** the push |
 | `pre-push` | unit tests | **blocks** the push; full output only on failure |
 
 Hooks give fast feedback on your laptop. CI is the real gate - hooks can be skipped with `--no-verify`.
+
+## CI
+
+[GitHub Actions](.github/workflows/ci.yml) on every pull request to `develop` and `main`, and on every push to them.
+CI runs **the same mise tasks** as the hooks, with the same pinned tool versions -
+run any of them locally to reproduce a CI failure:
+
+| Job | Task | Checks |
+|---|---|---|
+| Lint platform code | `mise run lint` | YAML, Dockerfiles, shell scripts, Helm charts, GitHub workflows, secrets in the whole git history; pull request title is a Conventional Commit (it becomes the squash commit message) |
+| Unit tests | `mise run test` | both applications |
+| CI OK | - | all jobs above passed - the single required check for merging |
+
+Workflow security: actions pinned to commit SHAs, read-only token, no credentials left in the checkout,
+tool downloads checked against `mise.lock`, workflows audited by [zizmor](https://docs.zizmor.sh).
 
 ## Applications
 
@@ -185,7 +200,7 @@ browser -> web -> api -> PostgreSQL
 - [x] 2. Local quality gate - lefthook
 - [x] 3. Cluster - k3d, registry, Traefik
 - [x] 4. Dev loop - Helm, Skaffold, CloudNativePG
-- [ ] 5. CI - GitHub Actions
+- [ ] 5. CI - GitHub Actions (lint & unit tests done; next: application report, images, E2E in k3d)
 - [ ] 6. Bug detection - Prometheus, Loki, Grafana, alerts
 - [ ] 7. "Production" - Argo CD, SOPS, releases
 

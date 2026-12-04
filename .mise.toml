@@ -33,6 +33,9 @@ cocogitto = "7.0.0"
 hadolint = "2.15.1"
 # Shell script linter
 shellcheck = "0.12.0"
+# GitHub Actions: workflow syntax & expressions (actionlint), security of workflows (zizmor)
+actionlint = "1.7.12"
+zizmor = "1.33.1"
 # YAML linter (Python package, installed with uv)
 uv = "0.13.12"
 "pipx:yamllint" = "1.38.0"
@@ -126,7 +129,37 @@ run = "skaffold dev"
 description = "Remove applications & database from the local cluster (cluster keeps running)"
 run = "skaffold delete"
 
-[tasks.helm-lint]
+# Platform code linters - the same checks run in CI on every pull request (.github/workflows/ci.yml).
+# Git hooks run them on changed files only; these tasks check the whole repository.
+[tasks.lint]
+description = "Lint platform code: YAML, Dockerfiles, shell scripts, Helm charts, GitHub workflows, secrets"
+depends = ["lint:*"]
+
+[tasks."lint:yaml"]
+description = "Lint YAML files (yamllint)"
+run = "yamllint --strict ."
+
+[tasks."lint:docker"]
+description = "Lint Dockerfiles (hadolint)"
+run = "git ls-files -z '*Dockerfile*' | xargs -0 hadolint"
+
+[tasks."lint:shell"]
+description = "Lint shell scripts (shellcheck)"
+run = "git ls-files -z '*.sh' | xargs -0 shellcheck"
+
+[tasks."lint:workflows"]
+description = "Lint GitHub Actions workflows: syntax, expressions, shell in run steps (actionlint)"
+run = "actionlint"
+
+[tasks."lint:workflow-security"]
+description = "Audit GitHub Actions workflows for security issues (zizmor)"
+run = "zizmor --no-progress .github/workflows"
+
+[tasks."lint:secrets"]
+description = "Scan the whole git history for secrets (gitleaks)"
+run = "gitleaks git --redact --no-banner"
+
+[tasks."lint:helm"]
 description = "Lint Helm charts with local & production values"
 run = [
   "helm lint --strict deploy/charts/database -f deploy/values/database.yaml -f deploy/values/local.yaml",
