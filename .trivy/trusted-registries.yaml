@@ -1,0 +1,6 @@
+# Registries images may come from (Trivy check KSV-0125). Trivy's default trusts only cloud vendor registries.
+# Every image is also pinned by digest: the registry says where it comes from, the digest what it is.
+ksv0125:
+  trusted_registries:
+    - ghcr.io     # our images (signed, see README), CloudNativePG
+    - docker.io   # official images & verified publishers (Prometheus, Grafana)

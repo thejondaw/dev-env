@@ -17,3 +17,9 @@ spec:
     size: {{ .Values.storage.size }}
   resources:
     {{- toYaml .Values.resources | nindent 4 }}
+  {{- if .Values.metrics.enabled }}
+  monitoring:
+    customQueriesConfigMap:
+      - name: {{ .Release.Name }}-monitoring
+        key: queries
+  {{- end }}

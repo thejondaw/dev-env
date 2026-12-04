@@ -1,0 +1,39 @@
+{{- if .Values.metrics.enabled }}
+# Extra metrics on top of CloudNativePG's defaults (https://cloudnative-pg.io/documentation/current/monitoring/)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-monitoring
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/part-of: dev-env
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    # The operator reloads the queries on change
+    cnpg.io/reload: ""
+data:
+  queries: |
+    # Connections opened over time (PostgreSQL 14+). An app with a connection pool opens a few and reuses them:
+    # the counter barely moves. One that connects per request grows it with every request.
+    sessions:
+      query: |
+        SELECT datname, sessions AS total, sessions_abandoned AS abandoned,
+               sessions_fatal AS fatal, sessions_killed AS killed
+        FROM pg_stat_database
+        WHERE datname IS NOT NULL AND datname NOT IN ('template0', 'template1')
+      metrics:
+        - datname:
+            usage: LABEL
+            description: Database
+        - total:
+            usage: COUNTER
+            description: Sessions established
+        - abandoned:
+            usage: COUNTER
+            description: Sessions ended by a client that disconnected without closing them
+        - fatal:
+            usage: COUNTER
+            description: Sessions ended by a fatal error
+        - killed:
+            usage: COUNTER
+            description: Sessions ended by an operator
+{{- end }}

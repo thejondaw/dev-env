@@ -15,4 +15,5 @@ readinessProbe:
   path: /api/status # answers only when the database is reachable
 
 networkPolicy:
-  allowFromApps: [web]
+  # blackbox-exporter: synthetic checks (deploy/charts/checks)
+  allowFromApps: [web, blackbox-exporter]

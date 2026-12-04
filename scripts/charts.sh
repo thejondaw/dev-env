@@ -16,6 +16,8 @@ COMBINATIONS=(
   "web-local      | dev  | deploy/charts/app      | web.yaml local.yaml"
   "web-prod       | prod | deploy/charts/app      | web.yaml prod.yaml"
   "web-dev-loop   | dev  | deploy/charts/app      | web.yaml local.yaml dev-loop.yaml"
+  "checks-local   | dev  | deploy/charts/checks   | "
+  "checks-prod    | prod | deploy/charts/checks   | "
 )
 
 each() {
@@ -58,9 +60,10 @@ case "${1:-}" in
     out="$(mktemp -d)"
     trap 'rm -rf "$out"' EXIT
     each render "$out"
-    # --skip-check-update: checks built into the pinned Trivy version - same results locally & in CI
+    # --skip-check-update: checks built into the pinned Trivy version - same results locally & in CI.
+    # --config-data: our settings for the checks (trusted registries)
     (cd "$out" && trivy config --quiet --skip-check-update --exit-code 1 \
-      --ignorefile "${OLDPWD}/.trivyignore.yaml" .)
+      --ignorefile "${OLDPWD}/.trivyignore.yaml" --config-data "${OLDPWD}/.trivy" .)
     echo "no misconfigurations in rendered manifests"
     ;;
   *) echo "usage: $0 lint|render DIR|scan" >&2; exit 1 ;;

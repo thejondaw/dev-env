@@ -13,3 +13,5 @@ ingress:
 networkPolicy:
   # Traefik runs in kube-system (built into k3s)
   allowFromNamespaces: [kube-system]
+  # Synthetic checks (deploy/charts/checks)
+  allowFromApps: [blackbox-exporter]

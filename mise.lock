@@ -46,6 +46,52 @@ url = "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_
 url_api = "https://api.github.com/repos/rhysd/actionlint/releases/assets/384924919"
 provenance = "github-attestations"
 
+[[tools."aqua:prometheus/prometheus"]]
+version = "3.16.0"
+backend = "aqua:prometheus/prometheus"
+
+[tools."aqua:prometheus/prometheus"."platforms.linux-arm64"]
+checksum = "sha256:fd8571b8162f4020232d886f17340bcf92e1722985ae3b4c1d096157826c0fbe"
+checksum_source = "mise-versions"
+url = "https://github.com/prometheus/prometheus/releases/download/v3.16.0/prometheus-3.16.0.linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/prometheus/prometheus/releases/assets/713900769"
+
+[tools."aqua:prometheus/prometheus"."platforms.linux-arm64-musl"]
+checksum = "sha256:fd8571b8162f4020232d886f17340bcf92e1722985ae3b4c1d096157826c0fbe"
+checksum_source = "mise-versions"
+url = "https://github.com/prometheus/prometheus/releases/download/v3.16.0/prometheus-3.16.0.linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/prometheus/prometheus/releases/assets/713900769"
+
+[tools."aqua:prometheus/prometheus"."platforms.linux-x64"]
+checksum = "sha256:68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34"
+checksum_source = "mise-versions"
+url = "https://github.com/prometheus/prometheus/releases/download/v3.16.0/prometheus-3.16.0.linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/prometheus/prometheus/releases/assets/713900575"
+
+[tools."aqua:prometheus/prometheus"."platforms.linux-x64-musl"]
+checksum = "sha256:68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34"
+checksum_source = "mise-versions"
+url = "https://github.com/prometheus/prometheus/releases/download/v3.16.0/prometheus-3.16.0.linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/prometheus/prometheus/releases/assets/713900575"
+
+[tools."aqua:prometheus/prometheus"."platforms.macos-arm64"]
+checksum = "sha256:f7c71b553316f822bdd860a3ea527ebefb2f8e944e5b7dfd419ae2653cf3ba01"
+checksum_source = "mise-versions"
+url = "https://github.com/prometheus/prometheus/releases/download/v3.16.0/prometheus-3.16.0.darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/prometheus/prometheus/releases/assets/713898764"
+
+[tools."aqua:prometheus/prometheus"."platforms.macos-x64"]
+checksum = "sha256:998fb3301c1d77452bdfc481f61353e2e4a3b16c97a6b725c2b7beee5464c8c2"
+checksum_source = "mise-versions"
+url = "https://github.com/prometheus/prometheus/releases/download/v3.16.0/prometheus-3.16.0.darwin-amd64.tar.gz"
+url_api = "https://api.github.com/repos/prometheus/prometheus/releases/assets/713898553"
+
+[tools."aqua:prometheus/prometheus"."platforms.windows-x64"]
+checksum = "sha256:9e46350ae75dfa766e64d4abbc00f45a327bb4198915b3fe4d74baa809a83223"
+checksum_source = "mise-versions"
+url = "https://github.com/prometheus/prometheus/releases/download/v3.16.0/prometheus-3.16.0.windows-amd64.tar.gz"
+url_api = "https://api.github.com/repos/prometheus/prometheus/releases/assets/713904688"
+
 [[tools.cocogitto]]
 version = "7.0.0"
 backend = "aqua:cocogitto/cocogitto"
@@ -210,6 +256,83 @@ url_api = "https://api.github.com/repos/GoogleContainerTools/skaffold/releases/a
 checksum = "sha256:4ca20b716f4756b0f5e2a06b13bf9cb189ebc8e6978665f274f8fd23fbcf47d6"
 url = "https://github.com/GoogleContainerTools/skaffold/releases/download/v2.25.0/skaffold-windows-amd64.exe"
 url_api = "https://api.github.com/repos/GoogleContainerTools/skaffold/releases/assets/568723811"
+
+[[tools."github:grafana/loki"]]
+version = "3.6.11"
+backend = "github:grafana/loki"
+
+[tools."github:grafana/loki".options]
+asset_pattern = "lokitool-linux-arm64.zip"
+
+[tools."github:grafana/loki"."platforms.linux-arm64"]
+checksum = "sha256:0a3b85a8ff630f968d494e14cf59560e1672389975bee49cd22ed62ba306300e"
+checksum_source = "mise-versions"
+url = "https://github.com/grafana/loki/releases/download/v3.6.11/lokitool-linux-arm64.zip"
+url_api = "https://api.github.com/repos/grafana/loki/releases/assets/419260255"
+
+[tools."github:grafana/loki"."platforms.linux-arm64-musl"]
+checksum = "sha256:0a3b85a8ff630f968d494e14cf59560e1672389975bee49cd22ed62ba306300e"
+checksum_source = "mise-versions"
+url = "https://github.com/grafana/loki/releases/download/v3.6.11/lokitool-linux-arm64.zip"
+url_api = "https://api.github.com/repos/grafana/loki/releases/assets/419260255"
+
+[[tools."github:grafana/loki"]]
+version = "3.6.11"
+backend = "github:grafana/loki"
+
+[tools."github:grafana/loki".options]
+asset_pattern = "lokitool-linux-amd64.zip"
+
+[tools."github:grafana/loki"."platforms.linux-x64"]
+checksum = "sha256:1424b486b2fc1a4fad1de84aa2ad5cda86896da08d5c6be97a210f8f3b22b50e"
+checksum_source = "mise-versions"
+url = "https://github.com/grafana/loki/releases/download/v3.6.11/lokitool-linux-amd64.zip"
+url_api = "https://api.github.com/repos/grafana/loki/releases/assets/419260252"
+
+[tools."github:grafana/loki"."platforms.linux-x64-musl"]
+checksum = "sha256:1424b486b2fc1a4fad1de84aa2ad5cda86896da08d5c6be97a210f8f3b22b50e"
+checksum_source = "mise-versions"
+url = "https://github.com/grafana/loki/releases/download/v3.6.11/lokitool-linux-amd64.zip"
+url_api = "https://api.github.com/repos/grafana/loki/releases/assets/419260252"
+
+[[tools."github:grafana/loki"]]
+version = "3.6.11"
+backend = "github:grafana/loki"
+
+[tools."github:grafana/loki".options]
+asset_pattern = "lokitool-darwin-arm64.zip"
+
+[tools."github:grafana/loki"."platforms.macos-arm64"]
+checksum = "sha256:f6ee42321399c5230110cb77e7888b71770039a9275d71286a9c15551eb9fcb2"
+checksum_source = "mise-versions"
+url = "https://github.com/grafana/loki/releases/download/v3.6.11/lokitool-darwin-arm64.zip"
+url_api = "https://api.github.com/repos/grafana/loki/releases/assets/419260248"
+
+[[tools."github:grafana/loki"]]
+version = "3.6.11"
+backend = "github:grafana/loki"
+
+[tools."github:grafana/loki".options]
+asset_pattern = "lokitool-darwin-amd64.zip"
+
+[tools."github:grafana/loki"."platforms.macos-x64"]
+checksum = "sha256:1ef2bb9407b0f276f70074a4972fce4345b6207f7f1b35c5e6605239d7c5ab45"
+checksum_source = "mise-versions"
+url = "https://github.com/grafana/loki/releases/download/v3.6.11/lokitool-darwin-amd64.zip"
+url_api = "https://api.github.com/repos/grafana/loki/releases/assets/419260244"
+
+[[tools."github:grafana/loki"]]
+version = "3.6.11"
+backend = "github:grafana/loki"
+
+[tools."github:grafana/loki".options]
+asset_pattern = "lokitool-windows-amd64.exe.zip"
+
+[tools."github:grafana/loki"."platforms.windows-x64"]
+checksum = "sha256:101b09f684202b1c58f9d0402a8ad76ac0e43dd6ecee4aadf2a2f10ae5df7a6c"
+checksum_source = "mise-versions"
+url = "https://github.com/grafana/loki/releases/download/v3.6.11/lokitool-windows-amd64.exe.zip"
+url_api = "https://api.github.com/repos/grafana/loki/releases/assets/419260257"
 
 [[tools.gitleaks]]
 version = "8.30.1"
