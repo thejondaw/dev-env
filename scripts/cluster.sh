@@ -6,6 +6,7 @@
 #   down    delete the cluster & image registry - all data is lost
 #   status  show cluster, nodes & system pods
 #   ready   check the cluster & platform before a deploy (used by mise run deploy / dev)
+#   urls    Grafana, Prometheus & Alertmanager addresses and the Grafana admin password
 set -euo pipefail
 
 CONFIG="cluster/k3d.yaml"
@@ -15,7 +16,8 @@ REGISTRY_PORT="5001"
 APP_NAMESPACE="dev" # where Skaffold deploys the applications (skaffold.yaml)
 
 # Platform components installed into every cluster (stage 7: managed by Argo CD instead)
-CNPG_CHART_VERSION="0.29.2" # operator 1.30.2
+MONITORING_CHART_VERSION="94.4.2" # kube-prometheus-stack: Prometheus Operator 0.95.2, Grafana 13.3.2
+CNPG_CHART_VERSION="0.29.2"       # operator 1.30.2
 
 log() { printf '\033[36m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
@@ -56,14 +58,30 @@ wait_ready() {
   kubectl -n kube-system rollout status deployment/traefik --timeout=180s
 }
 
-# Platform: operators the applications rely on. "upgrade --install" - safe to run on every "up"
+# install_release <release> <namespace> <chart> <repo> <version> <values file>
+# "upgrade --install" - safe on every "up". Skipped when the chart version & values haven't changed since
+# the last successful install: a no-op upgrade of the monitoring stack still takes ~50 s
+install_release() {
+  local release="$1" namespace="$2" chart="$3" repo="$4" version="$5" values="$6" config
+  config="$( (echo "$chart $version"; cat "$values") | sha256sum | cut -c1-16)"
+  if [ -n "$(helm list --namespace "$namespace" --selector "name=${release},status=deployed,config=${config}" -q)" ]; then
+    log "  ${release}: up to date"
+    return
+  fi
+  helm upgrade --install "$release" "$chart" --repo "$repo" --version "$version" \
+    --namespace "$namespace" --create-namespace --values "$values" \
+    --labels "config=${config}" --wait --timeout 10m >/dev/null
+}
+
+# Platform: what the applications rely on
 install_platform() {
+  # First: other components ship monitors & dashboards that need its resource types (CRDs)
+  log "Installing platform: metrics & alerts (Prometheus, Alertmanager, Grafana)"
+  install_release monitoring monitoring kube-prometheus-stack https://prometheus-community.github.io/helm-charts \
+    "$MONITORING_CHART_VERSION" cluster/platform/kube-prometheus-stack.yaml
   log "Installing platform: CloudNativePG operator"
-  helm upgrade --install cnpg cloudnative-pg \
-    --repo https://cloudnative-pg.github.io/charts --version "$CNPG_CHART_VERSION" \
-    --namespace cnpg-system --create-namespace \
-    --values cluster/platform/cloudnative-pg.yaml \
-    --wait --timeout 5m >/dev/null
+  install_release cnpg cnpg-system cloudnative-pg https://cloudnative-pg.github.io/charts \
+    "$CNPG_CHART_VERSION" cluster/platform/cloudnative-pg.yaml
 }
 
 case "${1:-}" in
@@ -81,7 +99,7 @@ case "${1:-}" in
     install_platform
     # kubectl in this directory looks at the applications by default (project-local kubeconfig only)
     kubectl config set-context --current --namespace="$APP_NAMESPACE" >/dev/null
-    log "Ready: kubectl get nodes | ingress http://localhost:8080 | registry localhost:5001"
+    log "Ready: kubectl get nodes | ingress http://localhost:8080 | registry localhost:5001 | Grafana: mise run grafana"
     ;;
   stop)
     preflight
@@ -113,6 +131,14 @@ case "${1:-}" in
     done
     die "CloudNativePG operator is not ready - run: mise run up (details: mise run doctor)"
     ;;
+  urls)
+    preflight
+    exists || die "cluster '$NAME' does not exist - run: mise run up"
+    password="$(kubectl -n monitoring get secret monitoring-grafana -o jsonpath='{.data.admin-password}' | base64 -d)"
+    printf 'Grafana       http://grafana.localhost:8080   dashboards without login; to save & change: admin / %s\n' "$password"
+    printf 'Prometheus    http://prometheus.localhost:8080   targets, queries, alert rules\n'
+    printf 'Alertmanager  http://alertmanager.localhost:8080   firing alerts, silences\n'
+    ;;
   status)
     preflight
     k3d cluster list
@@ -121,6 +147,6 @@ case "${1:-}" in
     kubectl get pods -n kube-system
     ;;
   *)
-    die "usage: $0 up|stop|down|status|ready"
+    die "usage: $0 up|stop|down|status|ready|urls"
     ;;
 esac

@@ -1,5 +1,5 @@
 # PostgreSQL accepts connections only from listed apps, its own instances (replication)
-# and the CloudNativePG operator (status checks)
+# and the CloudNativePG operator (status checks). Prometheus reaches the metrics port only.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -33,3 +33,15 @@ spec:
         # Instance manager status endpoint - used by the operator
         - port: 8000
           protocol: TCP
+    {{- if .Values.metrics.enabled }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.metrics.prometheusNamespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - port: metrics
+          protocol: TCP
+    {{- end }}

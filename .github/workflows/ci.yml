@@ -202,6 +202,10 @@ jobs:
       - name: Diagnostics
         if: failure()
         run: mise x -- scripts/e2e.sh diagnose
+      # The platform's footprint on a fresh cluster - what a laptop or VM needs
+      - name: Resource usage
+        if: always()
+        run: mise x -- kubectl top pods --all-namespaces --sort-by=memory --sum
 
   # GHCR: sha-<commit> & branch tags, keyless cosign signature, signed SBOM attestation.
   # Pull requests never publish; a manual run (workflow_dispatch) can, to test a branch before merging.

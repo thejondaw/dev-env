@@ -22,3 +22,8 @@ resources:
 
 # Only these apps (pod label app.kubernetes.io/name) can connect to PostgreSQL
 allowFromApps: []
+
+# Prometheus (installed by "mise run up") scrapes the instances
+metrics:
+  enabled: true
+  prometheusNamespace: monitoring

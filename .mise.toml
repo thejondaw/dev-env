@@ -123,6 +123,10 @@ run = "scripts/cluster.sh down"
 description = "Show cluster, nodes & system pods"
 run = "scripts/cluster.sh status"
 
+[tasks.grafana]
+description = "Grafana, Prometheus & Alertmanager addresses and the Grafana admin password"
+run = "scripts/cluster.sh urls"
+
 [tasks.deploy]
 description = "Build images & deploy database, api, web to the local cluster (http://web.localhost:8080)"
 depends = ["setup:tools", "cluster:ready"]
