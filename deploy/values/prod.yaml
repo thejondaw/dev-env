@@ -1,9 +1,11 @@
-# Production ("mythical" for now, real in stage 7 via Argo CD) - applied on top of every release
+# Production: namespace "prod" of the local cluster, deployed by Argo CD from the branch main (deploy/argocd).
+# Applied on top of every app's values. Local environment: deploy/values/local.yaml
 replicaCount: 3
+# PostgreSQL: primary + 2 replicas, automatic failover
 instances: 3
 
 storage:
   size: 20Gi
 
 ingress:
-  host: web.dev-env.example.com
+  host: web.prod.localhost

@@ -1,0 +1,29 @@
+# Deployment alerts: Argo CD reports every application's state (argocd_app_info: sync & health).
+# A plain file (templates/rules.yaml): no Helm templating, alert templates need no escaping
+groups:
+  - name: gitops
+    rules:
+      - alert: AppOutOfSync
+        expr: argocd_app_info{sync_status!="Synced"} == 1
+        # A merge is applied within ~1 min; longer means Argo CD can't apply it
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: '{{ $labels.name }} differs from Git for 15 min ({{ $labels.sync_status }})'
+          description: >-
+            Argo CD can't make {{ $labels.dest_namespace }} equal to Git - a manifest the cluster rejects,
+            a missing chart or values file. Details: Argo CD -> {{ $labels.name }} -> Sync status.
+
+      - alert: AppUnhealthy
+        expr: argocd_app_info{health_status!="Healthy"} == 1
+        # Right after a merge, images may still be in CI (~10 min): pods wait for them, old ones keep serving
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $labels.name }} is {{ $labels.health_status }} for 15 min'
+          description: >-
+            Deployed, but not working in {{ $labels.dest_namespace }}: pods not ready, an image that doesn't exist
+            (ImagePullBackOff - did CI publish sha-<commit>?), a database that can't start.
+            Details: Argo CD -> {{ $labels.name }}, or kubectl -n {{ $labels.dest_namespace }} get pods.
