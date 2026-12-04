@@ -1,0 +1,196 @@
+# Metrics & alerts: Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter
+# (https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack)
+# Installed by "mise run up" (scripts/cluster.sh). Chart version is pinned in the script.
+# Trimmed for a laptop: one replica each, short retention, no scrapes of components k3s doesn't expose.
+
+# k3s runs the whole control plane in one process: separate endpoints don't exist (they'd raise "target down"
+# forever), and the ones that do serve metrics of everything - ~110k series, 90% of all, none about the apps
+kubeApiServer:
+  enabled: false
+kubelet:
+  serviceMonitor:
+    metricRelabelings:
+      # Keep what the kubelet alerts & dashboards use; container metrics (cAdvisor) are another endpoint
+      - action: keep
+        sourceLabels: [__name__]
+        regex: kubelet_.+|volume_manager_.+|storage_operation_.+|csi_operations_.+|process_.+|go_goroutines|rest_client_requests_total
+      # Chart default: fewer buckets for storage operations
+      - action: drop
+        sourceLabels: [__name__, le]
+        regex: (csi_operations|storage_operation_duration)_seconds_bucket;(0.25|2.5|15|25|120|600)(\.0)?
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+kubeEtcd:
+  enabled: false
+windowsMonitoring:
+  enabled: false
+# Dashboards for the node OS: Linux only (k3d nodes are Linux containers on any host)
+nodeExporter:
+  operatingSystems:
+    aix:
+      enabled: false
+    darwin:
+      enabled: false
+defaultRules:
+  rules:
+    kubeApiserverAvailability: false
+    kubeApiserverBurnrate: false
+    kubeApiserverHistogram: false
+    kubeApiserverSlos: false
+    etcd: false
+    kubeControllerManager: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeProxy: false
+    windows: false
+
+prometheus:
+  # Ingress (Traefik, part of k3s): requests, status codes & latency per app - what visitors of web get
+  additionalPodMonitors:
+    - name: traefik
+      namespaceSelector:
+        matchNames: [kube-system]
+      selector:
+        matchLabels:
+          app.kubernetes.io/name: traefik
+      podMetricsEndpoints:
+        - port: metrics
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    hosts: [prometheus.localhost]
+  prometheusSpec:
+    # Bugs show up within a minute, not five
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    retention: 3d
+    retentionSize: 1500MB
+    # Pick up monitors & rules from every namespace and chart - not only those labeled for this release
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
+    # History survives "mise run stop" (local-path volume inside the cluster)
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 2Gi
+    resources:
+      requests:
+        cpu: 100m
+        memory: 384Mi
+      limits:
+        memory: 1Gi
+
+alertmanager:
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    hosts: [alertmanager.localhost]
+  alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+
+grafana:
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    hosts: [grafana.localhost]
+  # No adminPassword: the chart generates a random one and keeps it across upgrades.
+  # Show it: mise run grafana
+  grafana.ini:
+    # Open dashboards without logging in; Explore works too. Saving & settings need the admin login.
+    # Acceptable here: the ingress listens on this machine only (cluster/k3d.yaml)
+    auth.anonymous:
+      enabled: true
+      org_role: Viewer
+    users:
+      viewers_can_edit: true
+    analytics:
+      reporting_enabled: false
+      check_for_updates: false
+      check_for_plugin_updates: false
+    plugins:
+      # Grafana downloads 5 extra apps from the internet on every start (profiles, traces, drilldowns, advisor):
+      # no data for them here, and on a small VM the start ran out of memory (restarts)
+      preinstall_disabled: true
+  # Data sources from a file instead of a watcher sidecar: one Python process (~75 MB) less.
+  # Part of Grafana's config - a change restarts Grafana with it
+  datasources:
+    datasources.yaml:
+      apiVersion: 1
+      datasources:
+        - name: Prometheus
+          type: prometheus
+          uid: prometheus
+          url: http://monitoring-kube-prometheus-prometheus.monitoring:9090/
+          access: proxy
+          isDefault: true
+          jsonData:
+            httpMethod: POST
+            timeInterval: 15s
+        - name: Alertmanager
+          type: alertmanager
+          uid: alertmanager
+          url: http://monitoring-kube-prometheus-alertmanager.monitoring:9093/
+          access: proxy
+          jsonData:
+            handleGrafanaManagedAlerts: false
+            implementation: prometheus
+  # Grafana's own metrics: ~8k series, not needed here
+  serviceMonitor:
+    enabled: false
+  sidecar:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 128Mi
+    datasources:
+      enabled: false
+    dashboards:
+      # Dashboards shipped by other charts (ConfigMaps labeled grafana_dashboard=1), e.g. CloudNativePG
+      searchNamespace: ALL
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
+
+prometheusOperator:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      memory: 64Mi

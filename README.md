@@ -66,6 +66,7 @@ mise run dev      # dev loop: deploy PostgreSQL, api & web, then watch your chan
                   # open http://web.localhost:8080, edit apps/*/src - the page updates in ~2 s
 mise run deploy   # or a one-off deploy of the production images (as in CI), then
 mise run e2e      #   end-to-end checks: page, API, network policies, hardening - the same as CI
+mise run grafana  # dashboards, metrics & alerts: addresses and the admin password
 mise run stop     # free RAM, keep data
 mise run down     # delete everything
 ```
@@ -83,7 +84,7 @@ ssh -N -L 8081:localhost:8080 user@vm-address   # keep it open; Ctrl+C closes th
 - `http://<vm-ip>:8080` doesn't work on purpose: the port isn't open to the network, and the ingress routes by host name
 - `8081` on your side in case your laptop runs its own cluster on `8080`; any free port works
 
-**System requirements:** 4 GB RAM (8 GB with observability), 25 GB disk.
+**System requirements:** 6 GB RAM (4 GB works, tight), 2 CPUs, 25 GB disk. Cluster, apps & monitoring take ~2.5 GB.
 Kubernetes evicts pods when the disk is ~90% full. `mise run doctor` checks all of it;
 `deploy` and `dev` stop early with a clear message if the cluster or its platform is not ready.
 
@@ -111,11 +112,36 @@ Defined in [`cluster/k3d.yaml`](cluster/k3d.yaml): one-node [k3s](https://k3s.io
 | What | Address |
 |---|---|
 | Web application | `http://web.localhost:8080` |
+| Grafana | `http://grafana.localhost:8080` - dashboards without login; admin password: `mise run grafana` |
+| Prometheus, Alertmanager | `http://prometheus.localhost:8080`, `http://alertmanager.localhost:8080` |
 | Ingress (Traefik) | `http://<app>.localhost:8080` - this machine only (other machines: SSH tunnel, see above) |
 | Image registry | `127.0.0.1:5001` - same image name on the host and inside the cluster |
 | Kubernetes API | `127.0.0.1:6550`, kubeconfig in `.kube/config` (project-local), default namespace `dev` |
 
-Platform installed by `mise run up`: [CloudNativePG](https://cloudnative-pg.io) operator (PostgreSQL).
+Platform installed by `mise run up` (skipped when unchanged - a repeated `up` takes seconds):
+
+| Component | Config | What for |
+|---|---|---|
+| [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) | [`cluster/platform/kube-prometheus-stack.yaml`](cluster/platform/kube-prometheus-stack.yaml) | metrics, alerts, dashboards |
+| [CloudNativePG](https://cloudnative-pg.io) | [`cluster/platform/cloudnative-pg.yaml`](cluster/platform/cloudnative-pg.yaml) | PostgreSQL operator |
+
+### Observability
+
+Prometheus collects metrics every 15 s and keeps them for 3 days (survives `mise run stop`):
+
+| Source | What it tells |
+|---|---|
+| Ingress (Traefik) | requests, status codes & latency per app - what visitors of web get |
+| PostgreSQL (CloudNativePG) | connections, transactions, locks, replication |
+| Containers (kubelet, kube-state-metrics) | CPU, memory, throttling, restarts, readiness |
+| Node (node-exporter) | the machine itself: CPU, memory, disk |
+
+Trimmed for a laptop: k3s runs the whole control plane in one process, and its endpoints serve ~110k series
+about Kubernetes internals - 90% of everything, nothing about the apps. They're dropped; what's left is ~12k.
+Grafana ships dashboards for Kubernetes, the node and CloudNativePG; alerts are in Alertmanager and Grafana.
+
+> NetworkPolicies apply to new connections only: an open connection (Prometheus keeps them alive)
+> survives a policy change. E2E checks run on a fresh cluster in CI for that reason.
 
 ## Deployment
 
@@ -175,7 +201,7 @@ run any of them locally to reproduce a CI failure:
 | Unit tests | `mise run test` | both applications |
 | Application report | `mise run report` | ESLint & vulnerable dependencies (Trivy) - **logged, never blocks**: job summary, artifact `application-report`, [Security tab](../../security/code-scanning) for `develop` & `main` |
 | Image (api, web) | `mise run image:build <app>` | production stage of the Dockerfile, SBOM (CycloneDX), base image vulnerabilities (report only) |
-| E2E in k3d | `mise run up`, `mise run e2e` | a fresh cluster with exactly the images built above: page through the ingress, API, network policies (allowed paths work, everything else is blocked), non-root & read-only filesystem at runtime |
+| E2E in k3d | `mise run up`, `mise run e2e` | a fresh cluster with exactly the images built above: page through the ingress, API, network policies (allowed paths work, everything else is blocked), non-root & read-only filesystem at runtime, metrics collection; prints the platform's memory footprint |
 | Publish image | - | `develop` & `main` only (or a manual run), after lint, unit tests & E2E passed: push to GHCR, keyless signature & signed SBOM - see below |
 | CI OK | - | all jobs above passed - the single required check for merging |
 
@@ -244,7 +270,7 @@ browser -> web -> api -> PostgreSQL
 - [x] 3. Cluster - k3d, registry, Traefik
 - [x] 4. Dev loop - Helm, Skaffold, CloudNativePG
 - [x] 5. CI - GitHub Actions: lint, tests, application report, signed images, E2E in k3d, branch protection
-- [ ] 6. Bug detection - Prometheus, Loki, Grafana, alerts
+- [ ] 6. Bug detection - Prometheus, Loki, Grafana, alerts (metrics & dashboards done; next: logs, bug alerts)
 - [ ] 7. "Production" - Argo CD, SOPS, releases
 
 ## Workflow

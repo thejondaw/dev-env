@@ -2,7 +2,7 @@
 # End-to-end checks of the deployed environment.
 #
 #   test     "mise run e2e" - after "mise run deploy": the page through the ingress, the API,
-#            NetworkPolicies (allowed paths work, everything else is blocked), runtime hardening.
+#            NetworkPolicies (allowed paths work, everything else is blocked), runtime hardening, observability.
 #            Not for "mise run dev": the dev loop relaxes hardening on purpose, those checks would fail
 #   deploy   CI: push dist/<app>/image.tar - the images built in this CI run - to the local registry
 #            and deploy exactly them with Skaffold (no rebuild). Locally "mise run deploy" does this job.
@@ -11,7 +11,9 @@ set -euo pipefail
 
 NS="dev"
 REGISTRY="127.0.0.1:5001" # local registry of the k3d cluster (cluster/k3d.yaml)
-INGRESS="web.localhost:8080"
+WEB="web.localhost:8080"
+PROMETHEUS="prometheus.localhost:8080"
+GRAFANA="grafana.localhost:8080"
 
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
@@ -55,10 +57,23 @@ connect() { # connect <exec target> <ip> <port>
 }
 service_ip() { kubectl -n "$NS" get service "$1" -o jsonpath='{.spec.clusterIP}'; }
 
-page_shows_db_time() {
+ingress_get() { # ingress_get <host:port> <path> [curl args...]
+  local host="$1" path="$2"
+  shift 2
   # --resolve: no reliance on how this machine resolves *.localhost
-  grep -qE "Welcome, it's [0-9]{4}-[0-9]{2}-[0-9]{2}T" \
-    <<<"$(curl -s --max-time 5 --resolve "${INGRESS}:127.0.0.1" "http://${INGRESS}/")"
+  curl -s --max-time 5 --resolve "${host}:127.0.0.1" "$@" "http://${host}${path}"
+}
+page_shows_db_time() {
+  grep -qE "Welcome, it's [0-9]{4}-[0-9]{2}-[0-9]{2}T" <<<"$(ingress_get "$WEB" /)"
+}
+prometheus_query() { # prometheus_query <PromQL> <jq condition on the result list>
+  jq -e ".data.result | $2" >/dev/null \
+    <<<"$(ingress_get "$PROMETHEUS" /api/v1/query --get --data-urlencode "query=$1")"
+}
+scrapes() { prometheus_query "up{job=\"$1\"}" 'length > 0 and all(.value[1] == "1")'; }
+no_target_down() { prometheus_query 'up == 0' 'length == 0'; }
+grafana_shows() { # dashboards open without login
+  jq -e 'length > 0' >/dev/null <<<"$(ingress_get "$GRAFANA" /api/search --get --data-urlencode "query=$1")"
 }
 retry() { # retry <seconds> command... - the app may still be warming up
   local deadline=$((SECONDS + $1))
@@ -108,10 +123,18 @@ test_env() {
   check "other pod -> api: blocked" not connect pod/e2e-intruder "$api_ip" 80
   check "other pod -> web: blocked (only through the ingress)" not connect pod/e2e-intruder "$web_ip" 80
   check "other pod -> database: blocked" not connect pod/e2e-intruder "$db_ip" 5432
+  check "other pod -> database metrics: blocked (Prometheus only)" not connect pod/e2e-intruder "$db_ip" 9187
 
   echo "Runtime hardening"
   check "api runs as UID 10001 with a read-only root filesystem" runs_hardened api
   check "web runs as UID 10001 with a read-only root filesystem" runs_hardened web
+
+  # Fresh cluster: Prometheus needs a moment to discover new monitors
+  echo "Observability"
+  check "Prometheus scrapes PostgreSQL metrics" retry 120 scrapes dev/db
+  check "Prometheus scrapes ingress metrics (Traefik)" retry 60 scrapes monitoring/traefik
+  check "no scrape target is down" retry 60 no_target_down
+  check "Grafana opens dashboards without login" grafana_shows CloudNativePG
 
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     printf '## E2E in k3d\n\n| | Check |\n|---|---|\n' >>"$GITHUB_STEP_SUMMARY"
