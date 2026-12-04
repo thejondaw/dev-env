@@ -52,6 +52,7 @@ check() { # check "description" command... - prints & records the result
   fi
 }
 not() { ! "$@"; }
+note() { printf '    \033[2m%s\033[0m\n' "$*"; } # before a long wait - silence looks like a hang
 
 # TCP connect from a pod to an IP:port. Service ClusterIPs, not names: a DNS failure must not pass for "blocked"
 connect() { # connect <exec target> <ip> <port>
@@ -224,6 +225,7 @@ test_env() {
   check "api: the check gets no answer (synthetic check)" retry 120 alert_active APINotAnswering
   check "web: the page doesn't load (synthetic check)" retry 120 alert_active WebPageBroken
   # The API's connection attempt times out first (TCP, ~2 min)
+  note "waiting for the API's database connection attempt to time out (TCP, up to ~2 min)..."
   check "api: database errors logged instead of an answer (logs)" \
     retry 240 loki_has "{namespace=\"${NS}\", app=\"api\"} |~ \"Error (acquiring client|executing query)\"" "$outage"
   check "api: alert on the database errors (logs)" retry 60 log_alert_active APIDatabaseErrors
