@@ -49,6 +49,7 @@ pre-push:
       glob: "deploy/**"
       run: mise run --quiet helm-lint
 
-    # Unit tests; known bugs are marked test.failing and don't fail the run
+    # Unit tests; known bugs are marked test.failing and don't fail the run.
+    # Full output only on failure - passing tests print logs & stack traces of the known bugs
     - name: unit-tests
-      run: mise run test
+      run: out=$(mise run test 2>&1) && echo "unit tests passed" || { printf '%s\n' "$out"; exit 1; }
