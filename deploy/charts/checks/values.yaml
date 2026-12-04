@@ -1,6 +1,6 @@
 # Synthetic checks & alerts for api and web, deployed next to them (one release per environment).
 # The applications have known bugs on purpose (README): checks marked with "bug" fail by design -
-# they prove the platform detects the bug. Alert rules: rules/*.yaml
+# they prove the platform detects the bug. Alert rules: rules/*.yaml, Grafana dashboard: dashboards/
 
 blackboxExporter:
   # Distroless: no shell, no package manager; runs as UID 65532.

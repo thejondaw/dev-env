@@ -170,12 +170,15 @@ grafana:
     dashboards:
       # Dashboards shipped by other charts (ConfigMaps labeled grafana_dashboard=1), e.g. CloudNativePG
       searchNamespace: ALL
+  # Grafana 13 holds ~300 MB at rest and grows with open dashboards: at 384Mi a live dashboard during
+  # "mise run scenario:load" got it OOM-killed. The chart sets GOMEMLIMIT to 90% of the limit -
+  # Go's garbage collector works harder near it instead of growing past it
   resources:
     requests:
       cpu: 50m
-      memory: 128Mi
+      memory: 256Mi
     limits:
-      memory: 384Mi
+      memory: 512Mi
 
 prometheusOperator:
   resources:

@@ -132,6 +132,17 @@ run = "scripts/cluster.sh status"
 description = "Grafana, Prometheus & Alertmanager addresses and the Grafana admin password"
 run = "scripts/cluster.sh urls"
 
+# Known bugs that need special conditions. Watch: Grafana -> Known bugs (dev)
+[tasks."scenario:db-outage"]
+description = "Take the database down for a while (default 180 s), watch detection, bring it back (mise run scenario:db-outage 300)"
+depends = ["cluster:ready"]
+run = "scripts/scenario.sh db-outage"
+
+[tasks."scenario:load"]
+description = "Parallel visitors on the page (default 60 s, 10 visitors): database logins & API CPU per request (mise run scenario:load 120 20)"
+depends = ["cluster:ready"]
+run = "scripts/scenario.sh load"
+
 [tasks.deploy]
 description = "Build images & deploy database, api, web to the local cluster (http://web.localhost:8080)"
 depends = ["setup:tools", "cluster:ready"]
@@ -192,7 +203,7 @@ run = [
 ]
 
 [tasks.e2e]
-description = "End-to-end checks of the deployed apps: page, API, network policies, hardening (after mise run deploy)"
+description = "End-to-end checks of the deployed apps: page, API, network policies, hardening, every known bug detected (after mise run deploy; takes the database down for ~3 min)"
 depends = ["cluster:ready"]
 run = "scripts/e2e.sh test"
 

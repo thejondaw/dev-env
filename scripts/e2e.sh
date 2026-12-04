@@ -3,7 +3,8 @@
 #
 #   test     "mise run e2e" - after "mise run deploy": the page through the ingress, the API,
 #            NetworkPolicies (allowed paths work, everything else is blocked), runtime hardening, observability,
-#            synthetic checks & alerts - every known bug of the apps must be detected.
+#            synthetic checks & alerts - every known bug of the apps must be detected and shown in Grafana.
+#            Takes the database down for ~3 min (a bug shows only then) and brings it back.
 #            Not for "mise run dev": the dev loop relaxes hardening on purpose, those checks would fail
 #   deploy   CI: push dist/<app>/image.tar - the images built in this CI run - to the local registry
 #            and deploy exactly them with Skaffold (no rebuild). Locally "mise run deploy" does this job.
@@ -51,6 +52,7 @@ check() { # check "description" command... - prints & records the result
   fi
 }
 not() { ! "$@"; }
+note() { printf '    \033[2m%s\033[0m\n' "$*"; } # before a long wait - silence looks like a hang
 
 # TCP connect from a pod to an IP:port. Service ClusterIPs, not names: a DNS failure must not pass for "blocked"
 connect() { # connect <exec target> <ip> <port>
@@ -80,8 +82,8 @@ check_passes() { prometheus_query "probe_success{namespace=\"${NS}\", check=\"$1
 alert_active() { prometheus_query "ALERTS{namespace=\"${NS}\", alertname=\"$1\"}" 'length > 0'; } # pending or firing
 no_alert_active() { prometheus_query "ALERTS{namespace=\"${NS}\", alertname=~\"$1\"}" 'length == 0'; }
 loki_rules() { ingress_get "$GRAFANA" /api/datasources/proxy/uid/loki/prometheus/api/v1/rules; }
-log_alert_firing() { # Loki ruler
-  jq -e --arg name "$1" '[.data.groups[].rules[] | select(.name == $name and .state == "firing")] | length > 0' \
+log_alert_active() { # Loki ruler: pending or firing
+  jq -e --arg name "$1" '[.data.groups[].rules[] | select(.name == $name and .state != "inactive")] | length > 0' \
     >/dev/null <<<"$(loki_rules)"
 }
 # shellcheck disable=SC2016 # $file is a jq variable
@@ -101,6 +103,23 @@ loki_rules_loaded() {
   # The ruler re-reads rule files every minute. A broken file is only logged - the old rules keep running
   # and report "ok", so a bad change would go unnoticed. One error shows up in any 75 s window
   loki_has_none '{namespace="monitoring", app="loki"} |= "unable to list rules"' "$(($(date +%s) - 75))000000000"
+}
+panels_without_data() { # titles of a dashboard's panels whose queries fail - or show nothing (logs may be empty)
+  local dashboard panel body
+  dashboard="$(ingress_get "$GRAFANA" "/api/dashboards/uid/$1")"
+  jq -e '.dashboard.panels' >/dev/null <<<"$dashboard" || { echo "dashboard $1 not found"; return; }
+  while read -r panel; do
+    # The request the panel itself sends: Grafana fills in $__rate_interval, $__auto...
+    body="$(jq -c '{from: "now-1h", to: "now", queries: [.targets[] | . + {intervalMs: 15000, maxDataPoints: 300}]}' \
+      <<<"$panel")"
+    jq -e --argjson panel "$panel" '[.results[]] | length > 0 and all(.status == 200 and .error == null)
+      and ($panel.type == "logs" or all(any(.frames[]?; (.data.values // [[]])[0] | length > 0)))' >/dev/null \
+      <<<"$(ingress_get "$GRAFANA" /api/ds/query -H 'Content-Type: application/json' -d "$body")" ||
+      jq -r .title <<<"$panel"
+  done < <(jq -c '.dashboard.panels[] | select(.targets)' <<<"$dashboard")
+}
+database_up() { # CloudNativePG: no hibernation annotation - the instances run; idempotent
+  kubectl -n "$NS" annotate cluster db cnpg.io/hibernation- >/dev/null 2>&1 || true
 }
 retry() { # retry <seconds> command... - the app may still be warming up
   local deadline=$((SECONDS + $1))
@@ -136,7 +155,8 @@ test_env() {
   kubectl -n "$NS" delete pod e2e-intruder --ignore-not-found --wait=true >/dev/null
   kubectl -n "$NS" run e2e-intruder --image="$image" --restart=Never \
     --labels=app.kubernetes.io/name=e2e-intruder --command -- sleep 600 >/dev/null
-  trap 'kubectl -n "$NS" delete pod e2e-intruder --ignore-not-found --wait=false >/dev/null 2>&1' EXIT
+  # Never leave the database down (the outage checks below)
+  trap 'kubectl -n "$NS" delete pod e2e-intruder --ignore-not-found --wait=false >/dev/null 2>&1; database_up' EXIT
   kubectl -n "$NS" wait pod/e2e-intruder --for=condition=Ready --timeout=120s >/dev/null
 
   echo "Application"
@@ -182,17 +202,42 @@ test_env() {
   check "check passes: the API answers with the time from the database" retry 60 check_passes api-status
   check "alert rules load & evaluate without errors (Prometheus & Loki)" retry 120 rules_healthy
   check "Loki loaded every rule file (a broken one keeps old rules running)" loki_rules_loaded
-  check "no availability alert (page, API, server errors)" no_alert_active 'WebPageBroken|APINotAnswering|WebServerErrors'
+  # Right after a previous run's outage the checks need a moment
+  check "no availability alert (page, API, server errors)" \
+    retry 60 no_alert_active 'WebPageBroken|APINotAnswering|WebServerErrors'
 
   # The bugs are in the apps on purpose (README) - the platform must see each of them.
   # Pending counts: the rule matches, "for" only delays the notification
   echo "Known bugs - detected"
   check "web: a missing page gets no error page (synthetic check)" retry 120 alert_active WebErrorPageBroken
-  check "web: the error handler throws (logs)" retry 180 log_alert_firing WebErrorHandlerThrows
+  check "web: the error handler throws (logs)" retry 180 log_alert_active WebErrorHandlerThrows
   check "api: the response lacks request_uuid that web reads (synthetic check)" \
     retry 120 alert_active APIResponseLacksRequestUUID
-  check "api: a new database connection per request (PostgreSQL sessions)" \
-    retry 180 alert_active APIConnectionPerRequest
+  check "api: a new database connection per request (PostgreSQL logins)" \
+    retry 180 log_alert_active APIConnectionPerRequest
+
+  # The API's answer to a database error shows only while the database is down. Take it down for a while:
+  # CloudNativePG hibernation - the pods stop, the data stays. As "mise run scenario:db-outage", with checks
+  echo "Known bugs - database outage"
+  local outage
+  outage="$(date +%s)000000000"
+  kubectl -n "$NS" annotate cluster db cnpg.io/hibernation=on --overwrite >/dev/null
+  check "api: the check gets no answer (synthetic check)" retry 120 alert_active APINotAnswering
+  check "web: the page doesn't load (synthetic check)" retry 120 alert_active WebPageBroken
+  # The API's connection attempt times out first (TCP, ~2 min)
+  note "waiting for the API's database connection attempt to time out (TCP, up to ~2 min)..."
+  check "api: database errors logged instead of an answer (logs)" \
+    retry 240 loki_has "{namespace=\"${NS}\", app=\"api\"} |~ \"Error (acquiring client|executing query)\"" "$outage"
+  check "api: alert on the database errors (logs)" retry 60 log_alert_active APIDatabaseErrors
+  database_up
+  check "the apps recover by themselves once the database is back" retry 240 page_shows_db_time
+
+  # After the outage: every bug has left its trace within the last hour
+  echo "Known bugs - Grafana dashboard"
+  local empty
+  empty="$(panels_without_data "known-bugs-${NS}")"
+  check "every panel of \"Known bugs (${NS})\" shows data" test -z "$empty"
+  [ -z "$empty" ] || printf '      no data: %s\n' "${empty//$'\n'/, }"
 
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     printf '## E2E in k3d\n\n| | Check |\n|---|---|\n' >>"$GITHUB_STEP_SUMMARY"

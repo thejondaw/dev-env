@@ -65,8 +65,10 @@ mise run up       # local cluster + platform (~1-2 min first time, ~15 s after "
 mise run dev      # dev loop: deploy PostgreSQL, api & web, then watch your changes
                   # open http://web.localhost:8080, edit apps/*/src - the page updates in ~2 s
 mise run deploy   # or a one-off deploy of the production images (as in CI), then
-mise run e2e      #   end-to-end checks: page, API, network policies, hardening - the same as CI
+mise run e2e      #   end-to-end checks: page, API, network policies, hardening, known bugs - the same as CI
 mise run grafana  # dashboards, metrics & alerts: addresses and the admin password
+mise run scenario:db-outage   # reproduce known bugs, watch Grafana -> "Known bugs (dev)"
+mise run scenario:load        #   (see "Known bugs" below)
 mise run stop     # free RAM, keep data
 mise run down     # delete everything
 ```
@@ -112,7 +114,7 @@ Defined in [`cluster/k3d.yaml`](cluster/k3d.yaml): one-node [k3s](https://k3s.io
 | What | Address |
 |---|---|
 | Web application | `http://web.localhost:8080` |
-| Grafana | `http://grafana.localhost:8080` - dashboards & logs without login; admin password: `mise run grafana` |
+| Grafana | `http://grafana.localhost:8080` - dashboards & logs without login (start with *Known bugs (dev)*); admin password: `mise run grafana` |
 | Prometheus, Alertmanager | `http://prometheus.localhost:8080`, `http://alertmanager.localhost:8080` |
 | Ingress (Traefik) | `http://<app>.localhost:8080` - this machine only (other machines: SSH tunnel, see above) |
 | Image registry | `127.0.0.1:5001` - same image name on the host and inside the cluster |
@@ -140,7 +142,8 @@ Prometheus collects metrics every 15 s and keeps them for 3 days (survives `mise
 
 Trimmed for a laptop: k3s runs the whole control plane in one process, and its endpoints serve ~110k series
 about Kubernetes internals - 90% of everything, nothing about the apps. They're dropped; what's left is ~12k.
-Grafana ships dashboards for Kubernetes, the node and CloudNativePG; alerts are in Alertmanager and Grafana.
+Grafana ships dashboards for Kubernetes, the node, CloudNativePG and the known bugs of the apps;
+alerts are in Alertmanager and Grafana.
 
 > NetworkPolicies apply to new connections only: an open connection (Prometheus keeps them alive)
 > survives a policy change. E2E checks run on a fresh cluster in CI for that reason.
@@ -151,12 +154,15 @@ Grafana ships dashboards for Kubernetes, the node and CloudNativePG; alerts are 
 {namespace="dev", app="web"}                          # all lines of web
 {namespace="dev", app="web"} | stream="stderr"        # what the app wrote to stderr - errors
 {namespace="dev"} |= "Error"                          # lines containing "Error", all apps
+{namespace="dev", app="postgresql"} |= "connection authorized"   # database logins: user, database
 ```
 
 - Labels (fast filters): `namespace`, `app`, `container`. Per line: `pod`, `stream` (stdout/stderr) -
   few labels keep Loki fast and small
 - Lines arrive as the app wrote them; JSON is parsed at query time: `| json`
 - A Node.js stack trace is one entry, not one per line
+- PostgreSQL logs every login (`log_connections`): an audit trail, and the only per-user count of new
+  connections - `pg_stat_database` counts per database, and the metrics exporter logs in there too (~15/min)
 
 ## Deployment
 
@@ -166,7 +172,7 @@ The same Helm charts run locally and in production - only values differ.
 deploy/
 ├── charts/app/        # one chart for both Node.js services (api, web)
 ├── charts/database/   # PostgreSQL cluster (CloudNativePG)
-├── charts/checks/     # synthetic checks & alerts for the apps - known bugs included
+├── charts/checks/     # synthetic checks, alerts & the "Known bugs" dashboard for the apps
 └── values/
     ├── api.yaml, web.yaml, database.yaml   # what differs between services
     └── local.yaml, prod.yaml               # what differs between environments
@@ -217,7 +223,7 @@ run any of them locally to reproduce a CI failure:
 | Unit tests | `mise run test` | both applications |
 | Application report | `mise run report` | ESLint & vulnerable dependencies (Trivy) - **logged, never blocks**: job summary, artifact `application-report`, [Security tab](../../security/code-scanning) for `develop` & `main` |
 | Image (api, web) | `mise run image:build <app>` | production stage of the Dockerfile, SBOM (CycloneDX), base image vulnerabilities (report only) |
-| E2E in k3d | `mise run up`, `mise run e2e` | a fresh cluster with exactly the images built above: page through the ingress, API, network policies (allowed paths work, everything else is blocked), non-root & read-only filesystem at runtime, metrics & logs collection, synthetic checks, every known bug detected; prints the platform's memory footprint |
+| E2E in k3d | `mise run up`, `mise run e2e` | a fresh cluster with exactly the images built above: page through the ingress, API, network policies (allowed paths work, everything else is blocked), non-root & read-only filesystem at runtime, metrics & logs collection, synthetic checks, every known bug detected (database outage included) and shown on the dashboard; prints the platform's memory footprint |
 | Publish image | - | `develop` & `main` only (or a manual run), after lint, unit tests & E2E passed: push to GHCR, keyless signature & signed SBOM - see below |
 | CI OK | - | all jobs above passed - the single required check for merging |
 
@@ -264,18 +270,29 @@ browser -> web -> api -> PostgreSQL
 
 ### Known bugs and how the platform detects them
 
-Alerts carry the label `bug=<id>`; they fire by design. E2E checks that each one is detected.
-Rules: [`deploy/charts/checks/rules/`](deploy/charts/checks/rules), synthetic checks: [`values.yaml`](deploy/charts/checks/values.yaml).
+Grafana -> dashboard **Known bugs (dev)**: a row per bug with the signals that show it - red there is expected.
+Alerts carry the label `bug=<id>` and fire by design. E2E checks that every bug is detected and every panel shows data.
+In [`deploy/charts/checks`](deploy/charts/checks): [`rules/`](deploy/charts/checks/rules),
+synthetic checks in [`values.yaml`](deploy/charts/checks/values.yaml), [`dashboards/`](deploy/charts/checks/dashboards).
 
 | Bug (`id`) | What happens | Detected by |
 |---|---|---|
 | `web-error-handler` | a missing page throws in the error handler (`res.render()` gets an object) - visitors get a bare "Not Found" | synthetic check: 404 must show the app's error page (`WebErrorPageBroken`); stack traces in logs (`WebErrorHandlerThrows`) |
-| `api-connection-per-request` | a new `pg.Pool` per request - every request opens a database connection (TCP + password hashing) | PostgreSQL sessions per minute, ~10 at idle instead of ~0 (`APIConnectionPerRequest`) |
+| `api-connection-per-request` | a new `pg.Pool` per request - every request opens a database connection and hashes the password (SCRAM): the API spends its CPU on logins | database logins by the API's user, ~1 per request instead of ~0 (PostgreSQL log, `APIConnectionPerRequest`); CPU throttling |
 | `api-request-uuid` | web reads `request_uuid` from the API, the API never sends it | synthetic check of the API contract (`APIResponseLacksRequestUUID`) |
-| `api-no-response` | on a database error the API logs it and never responds - callers hang | database errors in logs (`APIDatabaseErrors`); the API check hits its 5 s timeout (`APINotAnswering`) |
+| `api-no-response` | on a database error the API logs it and never responds - callers hang | database errors in logs (`APIDatabaseErrors`); the API check fails (`APINotAnswering`) - while the database is down |
 | `deprecated-node-api` | old express calls a deprecated Node.js API (DEP0066) - may break on a runtime upgrade | warning in logs (`DeprecatedNodeAPI`, info) |
 | web crash on an unexpected API response | `body[0]` of an empty response - uncaught exception, the process exits | container restarts (`AppContainerRestarted`); unit test `test.failing` |
+| web needs `API_HOST` | unset - web calls `undefined/api/status`, every page fails | the deploy sets it ([`deploy/values/web.yaml`](deploy/values/web.yaml)); if lost - page check (`WebPageBroken`), 5xx at the ingress (`WebServerErrors`) |
 | vulnerable dependencies | `request`, `node-uuid`, `jade`, old express | CI: application report & GitHub Security tab |
+
+Two bugs show only under special conditions. Reproduce them and watch the dashboard
+([`scripts/scenario.sh`](scripts/scenario.sh)):
+
+| Task | What happens | What it shows (measured locally) |
+|---|---|---|
+| `mise run scenario:db-outage [seconds]` | the database goes down for 180 s (CloudNativePG hibernation: pods stop, data stays), then comes back | `api-no-response`: a page opened during the outage never loads - the API never answers, web never gives up. Alerts in ~1-2 min; the apps recover by themselves ~20 s after the database. E2E runs this too |
+| `mise run scenario:load [seconds] [visitors]` | parallel visitors on the page (60 s, 10 visitors) | `api-connection-per-request`: one database login per page view; the API at its CPU limit (250m) ~95% of the time - ~8 pages/s, 1.2 s per page |
 
 ## Stack
 
@@ -302,7 +319,7 @@ Rules: [`deploy/charts/checks/rules/`](deploy/charts/checks/rules), synthetic ch
 - [x] 3. Cluster - k3d, registry, Traefik
 - [x] 4. Dev loop - Helm, Skaffold, CloudNativePG
 - [x] 5. CI - GitHub Actions: lint, tests, application report, signed images, E2E in k3d, branch protection
-- [ ] 6. Bug detection - Prometheus, Loki, Grafana, alerts (metrics, logs, bug alerts done; next: known bugs dashboard, scenarios)
+- [x] 6. Bug detection - Prometheus, Loki, Grafana: alerts, a dashboard & a scenario for every known bug
 - [ ] 7. "Production" - Argo CD, SOPS, releases
 
 ## Workflow
