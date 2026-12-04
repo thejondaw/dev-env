@@ -178,6 +178,17 @@ run = [
   "trivy config --quiet --skip-check-update --exit-code 1 --ignorefile .trivyignore.yaml apps",
 ]
 
+[tasks.e2e]
+description = "End-to-end checks of the deployed apps: page, API, network policies, hardening (after mise run deploy)"
+depends = ["cluster:ready"]
+run = "scripts/e2e.sh test"
+
+[tasks."e2e:deploy"]
+description = "Deploy the images CI built (dist/<app>/image.tar) to the local cluster, no rebuild (CI)"
+hide = true
+depends = ["cluster:ready"]
+run = "scripts/e2e.sh deploy"
+
 [tasks.test]
 description = "Unit tests of applications (known bugs are marked with test.failing)"
 depends = ["setup:deps:*"]

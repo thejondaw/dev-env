@@ -12,6 +12,7 @@ CONFIG="cluster/k3d.yaml"
 NAME="$(sed -n 's/^  name: //p' "$CONFIG" | head -1)"
 REGISTRY="registry.localhost" # container: k3d-registry.localhost
 REGISTRY_PORT="5001"
+APP_NAMESPACE="dev" # where Skaffold deploys the applications (skaffold.yaml)
 
 # Platform components installed into every cluster (stage 7: managed by Argo CD instead)
 CNPG_CHART_VERSION="0.29.2" # operator 1.30.2
@@ -78,6 +79,8 @@ case "${1:-}" in
     fi
     wait_ready
     install_platform
+    # kubectl in this directory looks at the applications by default (project-local kubeconfig only)
+    kubectl config set-context --current --namespace="$APP_NAMESPACE" >/dev/null
     log "Ready: kubectl get nodes | ingress http://localhost:8080 | registry localhost:5001"
     ;;
   stop)

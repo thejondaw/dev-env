@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# End-to-end checks of the deployed environment.
+#
+#   test     "mise run e2e" - after "mise run deploy": the page through the ingress, the API,
+#            NetworkPolicies (allowed paths work, everything else is blocked), runtime hardening.
+#            Not for "mise run dev": the dev loop relaxes hardening on purpose, those checks would fail
+#   deploy   CI: push dist/<app>/image.tar - the images built in this CI run - to the local registry
+#            and deploy exactly them with Skaffold (no rebuild). Locally "mise run deploy" does this job.
+#   diagnose pods, events & logs - CI prints them when a check fails
+set -euo pipefail
+
+NS="dev"
+REGISTRY="127.0.0.1:5001" # local registry of the k3d cluster (cluster/k3d.yaml)
+INGRESS="web.localhost:8080"
+
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+
+deploy() {
+  local builds=() app ref
+  for dir in apps/*/; do
+    app="$(basename "$dir")"
+    [ -f "dist/${app}/image.tar" ] || die "dist/${app}/image.tar not found - CI downloads it from the image job"
+    # crane returns the digest computed by the registry; HTTP: the local registry has no TLS
+    ref="$(crane push --insecure "dist/${app}/image.tar" "${REGISTRY}/${app}:e2e")"
+    # Skaffold splits repository, tag & digest for the Helm values (skaffold.yaml)
+    builds+=("{\"imageName\":\"${app}\",\"tag\":\"${REGISTRY}/${app}:e2e@${ref#*@}\"}")
+  done
+  mkdir -p dist
+  printf '{"builds":[%s]}\n' "$(IFS=,; echo "${builds[*]}")" >dist/e2e-artifacts.json
+  cat dist/e2e-artifacts.json
+  skaffold deploy --build-artifacts dist/e2e-artifacts.json
+}
+
+# --- test ---
+
+results=()
+failed=0
+check() { # check "description" command... - prints & records the result
+  local name="$1"
+  shift
+  if "$@" >/dev/null 2>&1; then
+    printf '  \033[32m✔\033[0m %s\n' "$name"
+    results+=("| ✔ | ${name} |")
+  else
+    printf '  \033[31m✘\033[0m %s\n' "$name"
+    results+=("| ✘ | ${name} |")
+    failed=1
+  fi
+}
+not() { ! "$@"; }
+
+# TCP connect from a pod to an IP:port. Service ClusterIPs, not names: a DNS failure must not pass for "blocked"
+connect() { # connect <exec target> <ip> <port>
+  kubectl -n "$NS" exec "$1" -- nc -z -w 3 "$2" "$3"
+}
+service_ip() { kubectl -n "$NS" get service "$1" -o jsonpath='{.spec.clusterIP}'; }
+
+page_shows_db_time() {
+  # --resolve: no reliance on how this machine resolves *.localhost
+  grep -qE "Welcome, it's [0-9]{4}-[0-9]{2}-[0-9]{2}T" \
+    <<<"$(curl -s --max-time 5 --resolve "${INGRESS}:127.0.0.1" "http://${INGRESS}/")"
+}
+retry() { # retry <seconds> command... - the app may still be warming up
+  local deadline=$((SECONDS + $1))
+  shift
+  until "$@"; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    sleep 2
+  done
+}
+api_returns_db_time() {
+  grep -q '"time"' <<<"$(kubectl -n "$NS" exec deploy/web -- wget -qO- -T 5 "http://$(service_ip api)/api/status")"
+}
+# shellcheck disable=SC2016 # the awk program is expanded by awk inside the container
+runs_hardened() { # UID 10001 and a read-only root filesystem, as the chart asks
+  local uid root_mount
+  uid="$(kubectl -n "$NS" exec "deploy/$1" -- id -u)"
+  # The mount itself, not "can I write to /": a non-root user can't write there even on a writable filesystem
+  root_mount="$(kubectl -n "$NS" exec "deploy/$1" -- awk '$2 == "/" {print $4}' /proc/mounts)"
+  [ "$uid" = 10001 ] && grep -qE '^ro(,|$)' <<<"$root_mount"
+}
+
+test_env() {
+  kubectl -n "$NS" get deploy api web >/dev/null 2>&1 || die "applications are not deployed - run: mise run deploy"
+  local api_ip web_ip db_ip image
+  api_ip="$(service_ip api)"
+  web_ip="$(service_ip web)"
+  db_ip="$(service_ip db-rw)"
+
+  # A pod without application labels: what an attacker gets after breaking into any other workload.
+  # Uses the api image - already on the node, no third-party image.
+  image="$(kubectl -n "$NS" get deploy api -o jsonpath='{.spec.template.spec.containers[0].image}')"
+  kubectl -n "$NS" delete pod e2e-intruder --ignore-not-found --wait=true >/dev/null
+  kubectl -n "$NS" run e2e-intruder --image="$image" --restart=Never \
+    --labels=app.kubernetes.io/name=e2e-intruder --command -- sleep 600 >/dev/null
+  trap 'kubectl -n "$NS" delete pod e2e-intruder --ignore-not-found --wait=false >/dev/null 2>&1' EXIT
+  kubectl -n "$NS" wait pod/e2e-intruder --for=condition=Ready --timeout=120s >/dev/null
+
+  echo "Application"
+  check "page through the ingress shows the time from the database" retry 90 page_shows_db_time
+  check "API answers with the time from the database (called from web)" api_returns_db_time
+
+  # Every blocked target is first proven reachable from an allowed source - "blocked" can't mean "down"
+  echo "Network policies"
+  check "web -> api: allowed" connect deploy/web "$api_ip" 80
+  check "api -> database: allowed" connect deploy/api "$db_ip" 5432
+  check "web -> database: blocked" not connect deploy/web "$db_ip" 5432
+  check "other pod -> api: blocked" not connect pod/e2e-intruder "$api_ip" 80
+  check "other pod -> web: blocked (only through the ingress)" not connect pod/e2e-intruder "$web_ip" 80
+  check "other pod -> database: blocked" not connect pod/e2e-intruder "$db_ip" 5432
+
+  echo "Runtime hardening"
+  check "api runs as UID 10001 with a read-only root filesystem" runs_hardened api
+  check "web runs as UID 10001 with a read-only root filesystem" runs_hardened web
+
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    printf '## E2E in k3d\n\n| | Check |\n|---|---|\n' >>"$GITHUB_STEP_SUMMARY"
+    printf '%s\n' "${results[@]}" >>"$GITHUB_STEP_SUMMARY"
+  fi
+  [ "$failed" = 0 ] || die "some end-to-end checks failed"
+  echo "All end-to-end checks passed."
+}
+
+diagnose() {
+  set +e
+  kubectl -n "$NS" get all,networkpolicy,cluster.postgresql.cnpg.io -o wide
+  kubectl -n "$NS" get events --sort-by=.lastTimestamp | tail -30
+  for app in api web; do
+    echo "--- logs: ${app}"
+    kubectl -n "$NS" logs "deploy/${app}" --tail=50 --all-containers
+  done
+}
+
+case "${1:-}" in
+  deploy) deploy ;;
+  test) test_env ;;
+  diagnose) diagnose ;;
+  *) die "usage: $0 test|deploy|diagnose" ;;
+esac
