@@ -64,6 +64,8 @@ mise run doctor
 mise run up       # local cluster + platform (~1-2 min first time, ~15 s after "stop")
 mise run dev      # dev loop: deploy PostgreSQL, api & web, then watch your changes
                   # open http://web.localhost:8080, edit apps/*/src - the page updates in ~2 s
+mise run deploy   # or a one-off deploy of the production images (as in CI), then
+mise run e2e      #   end-to-end checks: page, API, network policies, hardening - the same as CI
 mise run stop     # free RAM, keep data
 mise run down     # delete everything
 ```
@@ -111,7 +113,7 @@ Defined in [`cluster/k3d.yaml`](cluster/k3d.yaml): one-node [k3s](https://k3s.io
 | Web application | `http://web.localhost:8080` |
 | Ingress (Traefik) | `http://<app>.localhost:8080` - this machine only (other machines: SSH tunnel, see above) |
 | Image registry | `127.0.0.1:5001` - same image name on the host and inside the cluster |
-| Kubernetes API | `127.0.0.1:6550`, kubeconfig in `.kube/config` (project-local) |
+| Kubernetes API | `127.0.0.1:6550`, kubeconfig in `.kube/config` (project-local), default namespace `dev` |
 
 Platform installed by `mise run up`: [CloudNativePG](https://cloudnative-pg.io) operator (PostgreSQL).
 
@@ -173,7 +175,8 @@ run any of them locally to reproduce a CI failure:
 | Unit tests | `mise run test` | both applications |
 | Application report | `mise run report` | ESLint & vulnerable dependencies (Trivy) - **logged, never blocks**: job summary, artifact `application-report`, [Security tab](../../security/code-scanning) for `develop` & `main` |
 | Image (api, web) | `mise run image:build <app>` | production stage of the Dockerfile, SBOM (CycloneDX), base image vulnerabilities (report only) |
-| Publish image | - | `develop` & `main` only (or a manual run): push to GHCR, keyless signature & signed SBOM - see below |
+| E2E in k3d | `mise run up`, `mise run e2e` | a fresh cluster with exactly the images built above: page through the ingress, API, network policies (allowed paths work, everything else is blocked), non-root & read-only filesystem at runtime |
+| Publish image | - | `develop` & `main` only (or a manual run), after lint, unit tests & E2E passed: push to GHCR, keyless signature & signed SBOM - see below |
 | CI OK | - | all jobs above passed - the single required check for merging |
 
 Workflow security: actions pinned to commit SHAs, read-only token, no credentials left in the checkout,
@@ -240,7 +243,7 @@ browser -> web -> api -> PostgreSQL
 - [x] 2. Local quality gate - lefthook
 - [x] 3. Cluster - k3d, registry, Traefik
 - [x] 4. Dev loop - Helm, Skaffold, CloudNativePG
-- [ ] 5. CI - GitHub Actions (lint, unit tests, application report, branch protection, signed images done; next: E2E in k3d)
+- [x] 5. CI - GitHub Actions: lint, tests, application report, signed images, E2E in k3d, branch protection
 - [ ] 6. Bug detection - Prometheus, Loki, Grafana, alerts
 - [ ] 7. "Production" - Argo CD, SOPS, releases
 
