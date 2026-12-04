@@ -14,8 +14,9 @@ CLUSTER="dev-env"                 # cluster/k3d.yaml
 REGISTRY="k3d-registry.localhost" # scripts/cluster.sh
 
 failed=0
+warned=0
 ok()   { printf '  \033[32m✔\033[0m %s\n' "$*"; }
-warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
+warn() { printf '  \033[33m!\033[0m %s\n' "$*"; warned=1; }
 fail() { printf '  \033[31m✘\033[0m %s\n' "$*"; failed=1; }
 hint() { printf '      %s\n' "$@"; }
 
@@ -154,4 +155,8 @@ if [ "$failed" = 1 ]; then
   printf '\033[31mSome checks failed - fix them first (see hints above).\033[0m\n'
   exit 1
 fi
-printf '\033[32mAll good.\033[0m\n'
+if [ "$warned" = 1 ]; then
+  printf '\033[32mAll good\033[0m - see recommendations (!) above.\n'
+else
+  printf '\033[32mAll good.\033[0m\n'
+fi

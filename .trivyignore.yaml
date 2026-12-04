@@ -1,0 +1,10 @@
+# Trivy exceptions - every one needs a reason (mise run lint:iac)
+misconfigurations:
+  # Kubernetes ignores Docker HEALTHCHECK - readiness & liveness probes in the Helm chart do this job
+  - id: DS-0026
+    statement: Kubernetes uses probes from the Helm chart, Docker HEALTHCHECK is ignored
+  # Dev loop only (never production): Skaffold syncs changed source files into the running container
+  - id: KSV-0014
+    paths:
+      - web-dev-loop.yaml
+    statement: Dev loop needs a writable filesystem for file sync; production keeps it read-only

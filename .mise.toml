@@ -36,6 +36,10 @@ shellcheck = "0.12.0"
 # GitHub Actions: workflow syntax & expressions (actionlint), security of workflows (zizmor)
 actionlint = "1.7.12"
 zizmor = "1.33.1"
+# Vulnerability & misconfiguration scanner: dependencies, Dockerfiles, Helm charts, images
+trivy = "0.77.0"
+# JSON processor - report summaries, GitHub API
+jq = "1.8.2"
 # YAML linter (Python package, installed with uv)
 uv = "0.13.12"
 "pipx:yamllint" = "1.38.0"
@@ -132,7 +136,7 @@ run = "skaffold delete"
 # Platform code linters - the same checks run in CI on every pull request (.github/workflows/ci.yml).
 # Git hooks run them on changed files only; these tasks check the whole repository.
 [tasks.lint]
-description = "Lint platform code: YAML, Dockerfiles, shell scripts, Helm charts, GitHub workflows, secrets"
+description = "Lint platform code: YAML, Dockerfiles, shell scripts, Helm charts, misconfigurations, GitHub workflows, secrets"
 depends = ["lint:*"]
 
 [tasks."lint:yaml"]
@@ -160,15 +164,14 @@ description = "Scan the whole git history for secrets (gitleaks)"
 run = "gitleaks git --redact --no-banner"
 
 [tasks."lint:helm"]
-description = "Lint Helm charts with local & production values"
+description = "Lint Helm charts with every values combination (scripts/charts.sh)"
+run = "scripts/charts.sh lint"
+
+[tasks."lint:iac"]
+description = "Scan rendered Kubernetes manifests & Dockerfiles for misconfigurations (Trivy)"
 run = [
-  "helm lint --strict deploy/charts/database -f deploy/values/database.yaml -f deploy/values/local.yaml",
-  "helm lint --strict deploy/charts/database -f deploy/values/database.yaml -f deploy/values/prod.yaml",
-  "helm lint --strict deploy/charts/app -f deploy/values/api.yaml -f deploy/values/local.yaml --set image.repository=api,image.tag=lint",
-  "helm lint --strict deploy/charts/app -f deploy/values/api.yaml -f deploy/values/prod.yaml --set image.repository=api,image.tag=lint",
-  "helm lint --strict deploy/charts/app -f deploy/values/web.yaml -f deploy/values/local.yaml --set image.repository=web,image.tag=lint",
-  "helm lint --strict deploy/charts/app -f deploy/values/web.yaml -f deploy/values/prod.yaml --set image.repository=web,image.tag=lint",
-  "helm lint --strict deploy/charts/app -f deploy/values/web.yaml -f deploy/values/local.yaml -f deploy/values/dev-loop.yaml --set image.repository=web,image.tag=lint",
+  "scripts/charts.sh scan",
+  "trivy config --quiet --skip-check-update --exit-code 1 --ignorefile .trivyignore.yaml apps",
 ]
 
 [tasks.test]
@@ -178,3 +181,12 @@ run = [
   "npm --prefix apps/api test",
   "npm --prefix apps/web test",
 ]
+
+[tasks.report]
+description = "Application report: ESLint findings & vulnerable dependencies - logged, never fails (reports/)"
+depends = ["setup:deps:*"]
+run = "scripts/report.sh"
+
+[tasks."github:rulesets"]
+description = "Apply branch protection from .github/rulesets/ to GitHub (maintainers, needs gh)"
+run = "scripts/github-rulesets.sh"

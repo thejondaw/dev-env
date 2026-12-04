@@ -38,8 +38,10 @@ Entering the directory always brings the environment up to date - only what chan
 **3. Work:**
 
 ```sh
-mise tasks      # list all tasks
-mise run test   # unit tests of both applications
+mise tasks        # list all tasks
+mise run test     # unit tests of both applications
+mise run lint     # platform checks - the same as CI
+mise run report   # known bugs of the applications: ESLint & vulnerable dependencies (reports/)
 ```
 
 **4. Install [Docker](https://docs.docker.com/engine/install/)** - the second and last manual install
@@ -141,6 +143,7 @@ Installed automatically when you enter the directory ([lefthook](https://lefthoo
 | `pre-commit` | application code (ESLint) | report only |
 | `commit-msg` | [Conventional Commits](https://www.conventionalcommits.org) (cocogitto) | **blocks** the commit |
 | `pre-push` | Helm charts (helm lint, local & prod values) | **blocks** the push |
+| `pre-push` | misconfigurations in rendered Kubernetes manifests & Dockerfiles (Trivy) | **blocks** the push |
 | `pre-push` | unit tests | **blocks** the push; full output only on failure |
 
 Hooks give fast feedback on your laptop. CI is the real gate - hooks can be skipped with `--no-verify`.
@@ -153,12 +156,20 @@ run any of them locally to reproduce a CI failure:
 
 | Job | Task | Checks |
 |---|---|---|
-| Lint platform code | `mise run lint` | YAML, Dockerfiles, shell scripts, Helm charts, GitHub workflows, secrets in the whole git history; pull request title is a Conventional Commit (it becomes the squash commit message) |
+| Lint platform code | `mise run lint` | YAML, Dockerfiles, shell scripts, Helm charts, misconfigurations (Trivy on rendered manifests - what the cluster really gets), GitHub workflows, secrets in the whole git history; pull request title is a Conventional Commit (it becomes the squash commit message) |
 | Unit tests | `mise run test` | both applications |
+| Application report | `mise run report` | ESLint & vulnerable dependencies (Trivy) - **logged, never blocks**: job summary, artifact `application-report`, [Security tab](../../security/code-scanning) for `develop` & `main` |
 | CI OK | - | all jobs above passed - the single required check for merging |
 
 Workflow security: actions pinned to commit SHAs, read-only token, no credentials left in the checkout,
 tool downloads checked against `mise.lock`, workflows audited by [zizmor](https://docs.zizmor.sh).
+Only the job that publishes to the Security tab can write security events, and it runs no repository code.
+
+Scanner exceptions live next to the code, each with a reason: [`.hadolint.yaml`](.hadolint.yaml), [`.trivyignore.yaml`](.trivyignore.yaml).
+
+**Branch protection** ([`.github/rulesets/`](.github/rulesets), applied with `mise run github:rulesets`):
+`develop` and `main` accept changes only through pull requests with a green **CI OK** -
+squash merge into `develop`, merge commit into `main`; no force pushes, no deletion, no bypass for admins.
 
 ## Applications
 
@@ -200,7 +211,7 @@ browser -> web -> api -> PostgreSQL
 - [x] 2. Local quality gate - lefthook
 - [x] 3. Cluster - k3d, registry, Traefik
 - [x] 4. Dev loop - Helm, Skaffold, CloudNativePG
-- [ ] 5. CI - GitHub Actions (lint & unit tests done; next: application report, images, E2E in k3d)
+- [ ] 5. CI - GitHub Actions (lint, unit tests, application report, branch protection done; next: images, E2E in k3d)
 - [ ] 6. Bug detection - Prometheus, Loki, Grafana, alerts
 - [ ] 7. "Production" - Argo CD, SOPS, releases
 

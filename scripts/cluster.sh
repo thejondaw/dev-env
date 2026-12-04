@@ -41,7 +41,8 @@ ensure_registry() {
   local network="bridge"
   [[ "${DOCKER_HOST:-}" == *podman* ]] && network="podman"
   log "Creating image registry localhost:${REGISTRY_PORT}"
-  k3d registry create "$REGISTRY" --port "127.0.0.1:${REGISTRY_PORT}" --default-network "$network"
+  # stdout: progress & a usage tutorial - noise here. Errors go to stderr and stay visible
+  k3d registry create "$REGISTRY" --port "127.0.0.1:${REGISTRY_PORT}" --default-network "$network" >/dev/null
 }
 
 wait_ready() {
