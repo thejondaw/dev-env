@@ -5,6 +5,7 @@
 #   stop    stop containers, keep data (fast "up" next time)
 #   down    delete the cluster & image registry - all data is lost
 #   status  show cluster, nodes & system pods
+#   ready   check the cluster & platform before a deploy (used by mise run deploy / dev)
 set -euo pipefail
 
 CONFIG="cluster/k3d.yaml"
@@ -24,7 +25,7 @@ preflight() {
     die "container engine is not reachable (DOCKER_HOST=${DOCKER_HOST:-unset}).
   Docker:          start Docker
   rootless Podman: systemctl --user enable --now podman.socket
-Then re-enter the directory (cd .) so mise picks up the engine."
+Then re-enter the directory (cd .) so mise picks up the engine. Details: mise run doctor"
   fi
 }
 
@@ -95,6 +96,19 @@ case "${1:-}" in
       log "Cluster '$NAME' does not exist - nothing to delete"
     fi
     ;;
+  ready)
+    preflight
+    exists || die "cluster '$NAME' does not exist - run: mise run up"
+    grep -qE "$NAME +1/1" <<<"$(k3d cluster list "$NAME")" || die "cluster '$NAME' is stopped - run: mise run up"
+    # A missing or evicted operator fails the deploy with a cryptic webhook error - say it plainly.
+    # readyReplicas, not condition=Available: a Deployment scaled to 0 is "Available" with no pods.
+    for _ in $(seq 1 30); do
+      ready="$(kubectl -n cnpg-system get deployment cnpg-cloudnative-pg -o jsonpath='{.status.readyReplicas}' 2>/dev/null || true)"
+      [ "${ready:-0}" -ge 1 ] && exit 0
+      sleep 2
+    done
+    die "CloudNativePG operator is not ready - run: mise run up (details: mise run doctor)"
+    ;;
   status)
     preflight
     k3d cluster list
@@ -103,6 +117,6 @@ case "${1:-}" in
     kubectl get pods -n kube-system
     ;;
   *)
-    die "usage: $0 up|stop|down|status"
+    die "usage: $0 up|stop|down|status|ready"
     ;;
 esac

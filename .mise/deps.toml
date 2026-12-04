@@ -1,0 +1,22 @@
+# Application dependencies - tasks of "mise run setup", included from .mise.toml ([task_config]).
+#
+# A separate file on purpose: mise treats the file that defines a task as one of its sources,
+# so in .mise.toml every edit (or "git checkout" that rewrites it) re-ran npm ci for both apps.
+#
+# npm ci runs only when package-lock.json changed, or mise.lock did (new Node.js version).
+
+["setup:deps:api"]
+description = "Install API dependencies"
+depends = ["setup:tools"]
+dir = "{{config_root}}/apps/api"
+sources = ["package-lock.json", "{{config_root}}/mise.lock"]
+outputs = ["node_modules/.package-lock.json"]
+run = "npm ci --no-audit --no-fund --loglevel=error"
+
+["setup:deps:web"]
+description = "Install Web dependencies"
+depends = ["setup:tools"]
+dir = "{{config_root}}/apps/web"
+sources = ["package-lock.json", "{{config_root}}/mise.lock"]
+outputs = ["node_modules/.package-lock.json"]
+run = "npm ci --no-audit --no-fund --loglevel=error"

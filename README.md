@@ -50,6 +50,12 @@ sudo apt install -y docker.io
 sudo usermod -aG docker $USER   # then log out & back in
 ```
 
+Then check the environment - Docker access, RAM, disk, ports - with fix hints for your OS:
+
+```sh
+mise run doctor
+```
+
 **5. Run the applications in Kubernetes:**
 
 ```sh
@@ -60,7 +66,9 @@ mise run stop     # free RAM, keep data
 mise run down     # delete everything
 ```
 
-**System requirements:** 4 GB RAM, 25 GB free disk. Kubernetes evicts pods when the disk is ~90% full.
+**System requirements:** 4 GB RAM (8 GB with observability), 25 GB disk.
+Kubernetes evicts pods when the disk is ~90% full. `mise run doctor` checks all of it;
+`deploy` and `dev` stop early with a clear message if the cluster or its platform is not ready.
 
 > Ubuntu Server with LVM gives the root volume only half of the disk by default.
 > Check `sudo vgs` - if `VFree` is not 0: `sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv`
@@ -133,7 +141,7 @@ Installed automatically when you enter the directory ([lefthook](https://lefthoo
 | `pre-commit` | application code (ESLint) | report only |
 | `commit-msg` | [Conventional Commits](https://www.conventionalcommits.org) (cocogitto) | **blocks** the commit |
 | `pre-push` | Helm charts (helm lint, local & prod values) | **blocks** the push |
-| `pre-push` | unit tests | **blocks** the push |
+| `pre-push` | unit tests | **blocks** the push; full output only on failure |
 
 Hooks give fast feedback on your laptop. CI is the real gate - hooks can be skipped with `--no-verify`.
 

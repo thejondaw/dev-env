@@ -44,6 +44,8 @@ KUBECONFIG = "{{config_root}}/.kube/config"
 _.source = "{{config_root}}/scripts/container-engine.sh"
 # Skaffold settings from the repository: no telemetry to Google, no prompts (.skaffold/config)
 SKAFFOLD_CONFIG = "{{config_root}}/.skaffold/config"
+# No "new npm version available" banners - npm comes with the pinned Node.js
+NPM_CONFIG_UPDATE_NOTIFIER = "false"
 
 [settings]
 # Record versions & checksums of downloaded tools in mise.lock (supply chain: detect tampered binaries)
@@ -56,6 +58,10 @@ experimental = true
 # Prebuilt Node.js binaries everywhere (mise compiles from source on NixOS by default - slow, breaks the lockfile)
 [settings.node]
 compile = false
+
+# Application dependency tasks live in their own file - see why in .mise/deps.toml
+[task_config]
+includes = [".mise/deps.toml"]
 
 # Entering the directory = everything is ready: tools, git hooks, application dependencies.
 # Fast when nothing changed - every step is skipped when up to date.
@@ -79,22 +85,15 @@ sources = ["lefthook.yml", ".mise.toml"]
 outputs = [".git/hooks/pre-commit"]
 run = "lefthook install"
 
-# npm ci only when package-lock.json is newer than installed node_modules
-[tasks."setup:deps:api"]
-description = "Install API dependencies"
-depends = ["setup:tools"]
-dir = "apps/api"
-sources = ["package-lock.json"]
-outputs = ["node_modules/.package-lock.json"]
-run = "npm ci --no-audit --no-fund --loglevel=error"
+[tasks.doctor]
+description = "Check the environment: container engine, RAM, disk, ports, cluster - with fix hints for your OS"
+run = "scripts/doctor.sh"
 
-[tasks."setup:deps:web"]
-description = "Install Web dependencies"
+[tasks."cluster:ready"]
+description = "Check the cluster & platform before a deploy"
+hide = true
 depends = ["setup:tools"]
-dir = "apps/web"
-sources = ["package-lock.json"]
-outputs = ["node_modules/.package-lock.json"]
-run = "npm ci --no-audit --no-fund --loglevel=error"
+run = "scripts/cluster.sh ready"
 
 [tasks.up]
 description = "Create or start the local Kubernetes cluster (cluster/k3d.yaml)"
@@ -115,12 +114,12 @@ run = "scripts/cluster.sh status"
 
 [tasks.deploy]
 description = "Build images & deploy database, api, web to the local cluster (http://web.localhost:8080)"
-depends = ["setup:tools"]
+depends = ["setup:tools", "cluster:ready"]
 run = "skaffold run"
 
 [tasks.dev]
 description = "Dev loop: deploy & watch - a saved file is in the cluster in seconds, logs streamed (Ctrl+C to stop)"
-depends = ["setup:tools"]
+depends = ["setup:tools", "cluster:ready"]
 run = "skaffold dev"
 
 [tasks.undeploy]
