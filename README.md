@@ -337,6 +337,7 @@ Two bugs show only under special conditions. Reproduce them and watch the dashbo
 | Registry | k3d registry | GHCR (signed images, SBOM) |
 | Ingress | Traefik | cloud load balancer + ingress |
 | Deploy | Helm (one chart, values per environment) | same chart |
+| Releases | cocogitto: version from Conventional Commits, GitHub Releases | release-please, semantic-release |
 | Dev loop | Skaffold + `node --watch` + file sync | - |
 | Database | CloudNativePG | managed PostgreSQL |
 | Secrets | SOPS + age | Vault / Secrets Manager |
@@ -353,11 +354,32 @@ Two bugs show only under special conditions. Reproduce them and watch the dashbo
 - [x] 4. Dev loop - Helm, Skaffold, CloudNativePG
 - [x] 5. CI - GitHub Actions: lint, tests, application report, signed images, E2E in k3d, branch protection
 - [x] 6. Bug detection - Prometheus, Loki, Grafana: alerts, a dashboard & a scenario for every known bug
-- [ ] 7. "Production" - Argo CD, SOPS, releases (Argo CD done; next: releases, SOPS)
+- [ ] 7. "Production" - Argo CD, releases, SOPS (Argo CD & releases done; next: SOPS)
 
 ## Workflow
 
-- Branches: `main` (production), `develop` (integration), `feat/*`, `fix/*`, `release/*`, `hotfix/*`
+- Branches: `main` (production), `develop` (integration), `feat/*`, `fix/*`, `hotfix/*`
 - Feature PRs go to `develop` (squash merge), releases go to `main` (merge commit)
-- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org)
-- Versions follow [SemVer](https://semver.org)
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org) - the pull request title becomes
+  the commit on `develop`; CI checks it
+- Versions follow [SemVer](https://semver.org), decided by the commits since the last release
+
+### Releases
+
+A release is a merge of `develop` into `main`; prod follows `main` (Argo CD). [cocogitto](https://docs.cocogitto.io)
+reads the commits since the last release: `fix` -> patch, `feat` -> minor, `!` / `BREAKING CHANGE` -> major
+(minor while the version is 0.x). Only `chore`, `docs`, `ci`, ... -> no new version.
+
+```sh
+mise run release:preview   # the next version & release notes - changes nothing
+mise run release           # opens (or updates) the pull request develop -> main with them; needs gh
+```
+
+Merge it with **Create a merge commit**. CI on `main` then publishes the images of the merge commit, tags it
+`vX.Y.Z`, adds `X.Y.Z` to the images (same digest - the signature stays valid) and publishes a
+[GitHub Release](https://github.com/thejondaw/dev-env/releases) with the notes. All of it in
+[`ci.yml`](.github/workflows/ci.yml) (job `release`) & [`scripts/release.sh`](scripts/release.sh); nobody tags by hand.
+
+A version is a tag, not a commit: `main` & `develop` change through pull requests only, so there is no CHANGELOG.md
+or version file to commit - the release notes live in GitHub Releases. A `hotfix/*` branch goes to `main` the same
+way (a patch release), then into `develop`.

@@ -244,6 +244,19 @@ description = "Push a built image, sign it & attach the SBOM (CI; needs crane au
 hide = true
 run = "scripts/image.sh publish"
 
+[tasks.release]
+description = "Open the release pull request develop -> main: next version & release notes (needs gh)"
+run = "scripts/release.sh open"
+
+[tasks."release:preview"]
+description = "Show the version & release notes that merging develop into main would get"
+run = "scripts/release.sh preview"
+
+[tasks."release:publish"]
+description = "Tag the version on main, add it to the images, publish the GitHub Release (CI)"
+hide = true
+run = "scripts/release.sh publish"
+
 [tasks."github:rulesets"]
 description = "Apply branch protection from .github/rulesets/ to GitHub (maintainers, needs gh)"
 run = "scripts/github-rulesets.sh"
