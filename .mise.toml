@@ -44,6 +44,9 @@ jq = "1.8.2"
 cosign = "3.1.6"
 # Registry client: pushes an image tarball, returns the digest computed by the registry
 crane = "0.22.1"
+# Secrets in Git: SOPS encrypts the values of a file (cluster/telegram/secret.enc.yaml) with age keys
+sops = "3.13.3"
+age = "1.4.0"
 # Alert rule validators (deploy/charts/checks/rules) - same versions as the servers in the cluster:
 # promtool from Prometheus, lokitool from Loki
 "aqua:prometheus/prometheus" = "3.16.0"
@@ -62,6 +65,8 @@ _.source = "{{config_root}}/scripts/container-engine.sh"
 SKAFFOLD_CONFIG = "{{config_root}}/.skaffold/config"
 # No "new npm version available" banners - npm comes with the pinned Node.js
 NPM_CONFIG_UPDATE_NOTIFIER = "false"
+# Your age private key for SOPS - outside the repository, same path on every OS (mise run secrets:edit creates it)
+SOPS_AGE_KEY_FILE = "{{env.HOME}}/.config/sops/age/keys.txt"
 
 [settings]
 # Record versions & checksums of downloaded tools in mise.lock (supply chain: detect tampered binaries)
@@ -196,6 +201,10 @@ run = "zizmor --no-progress .github/workflows"
 description = "Scan the whole git history for secrets (gitleaks)"
 run = "gitleaks git --redact --no-banner"
 
+[tasks."lint:sops"]
+description = "Check that every *.enc.yaml is encrypted - no secret in plain text (sops)"
+run = "scripts/secrets.sh check"
+
 [tasks."lint:rules"]
 description = "Validate alert rules: PromQL & templates (promtool), LogQL (lokitool)"
 run = "scripts/rules.sh"
@@ -243,6 +252,16 @@ run = "scripts/image.sh build"
 description = "Push a built image, sign it & attach the SBOM (CI; needs crane auth login)"
 hide = true
 run = "scripts/image.sh publish"
+
+[tasks."secrets:edit"]
+description = "Edit an encrypted file, decrypted in $EDITOR - default: Telegram bot token & chat id. First run: creates your age key"
+# An editor needs the terminal
+raw = true
+run = "scripts/secrets.sh edit"
+
+[tasks."alerts:test"]
+description = "Send a test alert to Telegram (Telegram alerts are set up by mise run prod)"
+run = "scripts/telegram.sh test"
 
 [tasks.release]
 description = "Open the release pull request develop -> main: next version & release notes (needs gh)"

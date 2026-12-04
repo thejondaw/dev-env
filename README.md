@@ -220,14 +220,47 @@ root Application "prod" (scripts/cluster.sh)
 - **Alerts**: `AppOutOfSync` - prod differs from Git, `AppUnhealthy` - deployed but not working (e.g. the image
   isn't published yet: new pods wait, old ones keep serving) - [`deploy/argocd/rules`](deploy/argocd/rules)
 - **Monitoring**: synthetic checks & alerts as in dev, Grafana -> *Known bugs (prod)*
+- **Telegram**: critical alerts of prod (a bot writes to your chat; "resolved" too) - see [Secrets](#secrets-sops--age)
 - **Failover**: delete the PostgreSQL primary - a replica takes over, the page fails for ~3 s:
   `kubectl -n prod delete pod "$(kubectl -n prod get cluster db -o jsonpath='{.status.currentPrimary}')"`
 
 | Task | |
 |---|---|
 | `mise run prod` | Argo CD + prod; first sync ~2 min. Try a branch before merging: `PROD_REVISION=<branch> PROD_IMAGE_TAG=develop mise run prod` (CI publishes images for `develop` & `main` only) |
-| `mise run prod:remove` | delete prod - applications & databases; Argo CD stays |
+| `mise run prod:remove` | delete prod - applications & databases, Telegram alerts; Argo CD stays |
 | `mise run grafana` | addresses & the admin password of Argo CD (to sync or change by hand) |
+| `mise run alerts:test` | a test alert to Telegram |
+
+### Secrets (SOPS + age)
+
+Secrets live in Git encrypted: [SOPS](https://getsops.io) encrypts the values of a file, [age](https://age-encryption.org)
+keys decide who can decrypt. Encrypted files are named `*.enc.yaml`; [`.sops.yaml`](.sops.yaml) lists the public keys
+they are encrypted for. The private key never leaves your machine: `~/.config/sops/age/keys.txt`
+(`SOPS_AGE_KEY_FILE` in [`.mise.toml`](.mise.toml)).
+
+The one secret here: the Telegram bot for prod alerts - [`cluster/telegram/secret.enc.yaml`](cluster/telegram).
+`mise run prod` decrypts it straight into the cluster (a Secret in `prod`, never written to disk) and adds the route
+for Alertmanager: **critical** alerts of **prod** only - warnings are known bugs that fire by design and stay in
+Grafana. Without the key (CI, someone else's clone) prod works the same, Telegram alerts are just off.
+
+Set up Telegram alerts:
+
+1. A bot: [@BotFather](https://t.me/BotFather) -> `/newbot` -> the token. Send your bot any message, then open
+   `https://api.telegram.org/bot<token>/getUpdates` -> your chat id is in `"chat":{"id":...}`
+2. `mise run secrets:edit` - the first run creates your age key & `.sops.yaml`, then opens the file decrypted in
+   `$EDITOR`: replace both `REPLACE-ME`, save. sops encrypts it again on save
+3. `mise run prod`, then `mise run alerts:test` - a message within ~30 s
+4. Commit `.sops.yaml` & `cluster/telegram/secret.enc.yaml` - only the values are encrypted, the rest stays readable
+
+| Situation | What to do |
+|---|---|
+| Another machine of yours (a VM) | copy the key: `ssh <vm> 'mkdir -p ~/.config/sops/age'` then `scp ~/.config/sops/age/keys.txt <vm>:.config/sops/age/` |
+| Another maintainer | they send their **public** key (`age-keygen -y ~/.config/sops/age/keys.txt`); add it to `.sops.yaml`, then `sops updatekeys cluster/telegram/secret.enc.yaml` |
+| Key lost | the file can't be decrypted by anyone: delete the key's line in `.sops.yaml` & the file, revoke the token in @BotFather, start again |
+| Token leaked | revoke it in @BotFather (`/revoke`), `mise run secrets:edit` with the new one, `mise run prod` |
+
+Guards: `mise run lint:sops` fails if any `*.enc.yaml` is not encrypted (also a git hook), gitleaks has a rule for
+Telegram bot tokens in any file ([`.gitleaks.toml`](.gitleaks.toml)).
 
 ## Git hooks
 
@@ -235,7 +268,7 @@ Installed automatically when you enter the directory ([lefthook](https://lefthoo
 
 | Hook | Checks | On failure |
 |---|---|---|
-| `pre-commit` | secrets (gitleaks), YAML (yamllint), Dockerfiles (hadolint), shell scripts (shellcheck), alert rules (promtool, lokitool), GitHub workflows (actionlint, zizmor) | **blocks** the commit |
+| `pre-commit` | secrets (gitleaks; `*.enc.yaml` really encrypted - sops), YAML (yamllint), Dockerfiles (hadolint), shell scripts (shellcheck), alert rules (promtool, lokitool), GitHub workflows (actionlint, zizmor) | **blocks** the commit |
 | `pre-commit` | application code (ESLint) | report only |
 | `commit-msg` | [Conventional Commits](https://www.conventionalcommits.org) (cocogitto) | **blocks** the commit |
 | `pre-push` | Helm charts (helm lint, local & prod values) | **blocks** the push |
@@ -340,7 +373,7 @@ Two bugs show only under special conditions. Reproduce them and watch the dashbo
 | Releases | cocogitto: version from Conventional Commits, GitHub Releases | release-please, semantic-release |
 | Dev loop | Skaffold + `node --watch` + file sync | - |
 | Database | CloudNativePG | managed PostgreSQL |
-| Secrets | SOPS + age | Vault / Secrets Manager |
+| Secrets | SOPS + age (Telegram bot token, encrypted in Git) | Vault / Secrets Manager, External Secrets |
 | GitOps | Argo CD (`prod` namespace follows `main`) | Argo CD |
 | Observability | Prometheus + Alertmanager + Grafana, Loki + Fluent Bit | same stack |
 | CI | GitHub Actions | - |
@@ -354,7 +387,7 @@ Two bugs show only under special conditions. Reproduce them and watch the dashbo
 - [x] 4. Dev loop - Helm, Skaffold, CloudNativePG
 - [x] 5. CI - GitHub Actions: lint, tests, application report, signed images, E2E in k3d, branch protection
 - [x] 6. Bug detection - Prometheus, Loki, Grafana: alerts, a dashboard & a scenario for every known bug
-- [ ] 7. "Production" - Argo CD, releases, SOPS (Argo CD & releases done; next: SOPS)
+- [x] 7. "Production" - Argo CD, releases, SOPS (Telegram alerts)
 
 ## Workflow
 

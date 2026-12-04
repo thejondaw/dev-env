@@ -1,0 +1,12 @@
+# SOPS (https://getsops.io): who can decrypt the files *.enc.yaml. Created by "mise run secrets:edit".
+# Public keys only - the private keys stay on the maintainers' machines (SOPS_AGE_KEY_FILE, .mise.toml).
+# Another maintainer: add their public key (comma-separated), then re-encrypt each file: sops updatekeys FILE
+creation_rules:
+  - path_regex: \.enc\.yaml$
+    # Kubernetes Secrets: only the values are encrypted - kind, name & namespace stay readable
+    encrypted_regex: ^(data|stringData)$
+    age: age1y8t2hvpd6enu9cg9ghpd4ak3mkwp68ww0m40r63cychufgchfe4sjpga6u
+# Same indentation as the rest of the repository (sops writes 4 spaces by default)
+stores:
+  yaml:
+    indent: 2

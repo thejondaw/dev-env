@@ -1,0 +1,42 @@
+# Telegram alerts for prod - applied by scripts/telegram.sh (mise run prod) with the chat id from secret.enc.yaml,
+# only where that file can be decrypted. The operator adds the matcher namespace="prod" (namespace of this resource):
+# alerts of other namespaces never get here.
+# Only critical: a message means "act now". Warnings - known bugs that fire by design - stay in Grafana & Alertmanager
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: telegram
+  namespace: prod
+  labels:
+    app.kubernetes.io/part-of: dev-env
+spec:
+  route:
+    receiver: telegram
+    matchers:
+      - name: severity
+        value: critical
+        matchType: "="
+    groupBy: [alertname]
+    # First message ~30 s after an alert fires; one that keeps firing - again every 4 h
+    groupWait: 30s
+    groupInterval: 5m
+    repeatInterval: 4h
+  receivers:
+    - name: telegram
+      telegramConfigs:
+        - botToken:
+            name: alertmanager-telegram
+            key: bot-token
+          chatID: __CHAT_ID__
+          sendResolved: true
+          parseMode: HTML
+          # Alert texts are escaped (html): "sha-<commit>" in a description would be an unknown tag for Telegram
+          message: |-
+            {{ range .Alerts -}}
+            {{ if eq .Status "firing" }}🔴 {{ else }}✅ resolved: {{ end -}}
+            <b>{{ .Labels.alertname | html }}</b> ({{ .Labels.namespace | html }})
+            {{ .Annotations.summary | html }}
+            {{ if eq .Status "firing" }}{{ with .Annotations.description }}<i>{{ . | html }}</i>
+            {{ end }}{{ with .Labels.bug }}Known bug: {{ . | html }}
+            {{ end }}{{ end }}
+            {{ end -}}
