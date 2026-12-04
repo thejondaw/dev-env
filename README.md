@@ -112,7 +112,7 @@ Defined in [`cluster/k3d.yaml`](cluster/k3d.yaml): one-node [k3s](https://k3s.io
 | What | Address |
 |---|---|
 | Web application | `http://web.localhost:8080` |
-| Grafana | `http://grafana.localhost:8080` - dashboards without login; admin password: `mise run grafana` |
+| Grafana | `http://grafana.localhost:8080` - dashboards & logs without login; admin password: `mise run grafana` |
 | Prometheus, Alertmanager | `http://prometheus.localhost:8080`, `http://alertmanager.localhost:8080` |
 | Ingress (Traefik) | `http://<app>.localhost:8080` - this machine only (other machines: SSH tunnel, see above) |
 | Image registry | `127.0.0.1:5001` - same image name on the host and inside the cluster |
@@ -123,6 +123,8 @@ Platform installed by `mise run up` (skipped when unchanged - a repeated `up` ta
 | Component | Config | What for |
 |---|---|---|
 | [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) | [`cluster/platform/kube-prometheus-stack.yaml`](cluster/platform/kube-prometheus-stack.yaml) | metrics, alerts, dashboards |
+| [Loki](https://grafana.com/docs/loki/latest/) | [`cluster/platform/loki.yaml`](cluster/platform/loki.yaml) | log storage |
+| [Fluent Bit](https://docs.fluentbit.io) | [`cluster/platform/fluent-bit.yaml`](cluster/platform/fluent-bit.yaml) | log collector on every node |
 | [CloudNativePG](https://cloudnative-pg.io) | [`cluster/platform/cloudnative-pg.yaml`](cluster/platform/cloudnative-pg.yaml) | PostgreSQL operator |
 
 ### Observability
@@ -142,6 +144,19 @@ Grafana ships dashboards for Kubernetes, the node and CloudNativePG; alerts are 
 
 > NetworkPolicies apply to new connections only: an open connection (Prometheus keeps them alive)
 > survives a policy change. E2E checks run on a fresh cluster in CI for that reason.
+
+**Logs** of every container: Fluent Bit -> Loki (3 days, survives `mise run stop`) -> Grafana, Explore -> Loki:
+
+```logql
+{namespace="dev", app="web"}                          # all lines of web
+{namespace="dev", app="web"} | stream="stderr"        # what the app wrote to stderr - errors
+{namespace="dev"} |= "Error"                          # lines containing "Error", all apps
+```
+
+- Labels (fast filters): `namespace`, `app`, `container`. Per line: `pod`, `stream` (stdout/stderr) -
+  few labels keep Loki fast and small
+- Lines arrive as the app wrote them; JSON is parsed at query time: `| json`
+- A Node.js stack trace is one entry, not one per line
 
 ## Deployment
 
@@ -201,7 +216,7 @@ run any of them locally to reproduce a CI failure:
 | Unit tests | `mise run test` | both applications |
 | Application report | `mise run report` | ESLint & vulnerable dependencies (Trivy) - **logged, never blocks**: job summary, artifact `application-report`, [Security tab](../../security/code-scanning) for `develop` & `main` |
 | Image (api, web) | `mise run image:build <app>` | production stage of the Dockerfile, SBOM (CycloneDX), base image vulnerabilities (report only) |
-| E2E in k3d | `mise run up`, `mise run e2e` | a fresh cluster with exactly the images built above: page through the ingress, API, network policies (allowed paths work, everything else is blocked), non-root & read-only filesystem at runtime, metrics collection; prints the platform's memory footprint |
+| E2E in k3d | `mise run up`, `mise run e2e` | a fresh cluster with exactly the images built above: page through the ingress, API, network policies (allowed paths work, everything else is blocked), non-root & read-only filesystem at runtime, metrics & logs collection; prints the platform's memory footprint |
 | Publish image | - | `develop` & `main` only (or a manual run), after lint, unit tests & E2E passed: push to GHCR, keyless signature & signed SBOM - see below |
 | CI OK | - | all jobs above passed - the single required check for merging |
 
@@ -270,7 +285,7 @@ browser -> web -> api -> PostgreSQL
 - [x] 3. Cluster - k3d, registry, Traefik
 - [x] 4. Dev loop - Helm, Skaffold, CloudNativePG
 - [x] 5. CI - GitHub Actions: lint, tests, application report, signed images, E2E in k3d, branch protection
-- [ ] 6. Bug detection - Prometheus, Loki, Grafana, alerts (metrics & dashboards done; next: logs, bug alerts)
+- [ ] 6. Bug detection - Prometheus, Loki, Grafana, alerts (metrics, logs & dashboards done; next: bug alerts)
 - [ ] 7. "Production" - Argo CD, SOPS, releases
 
 ## Workflow

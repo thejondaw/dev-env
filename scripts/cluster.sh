@@ -17,6 +17,8 @@ APP_NAMESPACE="dev" # where Skaffold deploys the applications (skaffold.yaml)
 
 # Platform components installed into every cluster (stage 7: managed by Argo CD instead)
 MONITORING_CHART_VERSION="94.4.2" # kube-prometheus-stack: Prometheus Operator 0.95.2, Grafana 13.3.2
+LOKI_CHART_VERSION="7.7.0"        # Loki 3.6
+FLUENT_BIT_CHART_VERSION="0.59.0" # Fluent Bit 5.2.1
 CNPG_CHART_VERSION="0.29.2"       # operator 1.30.2
 
 log() { printf '\033[36m==> %s\033[0m\n' "$*"; }
@@ -79,6 +81,11 @@ install_platform() {
   log "Installing platform: metrics & alerts (Prometheus, Alertmanager, Grafana)"
   install_release monitoring monitoring kube-prometheus-stack https://prometheus-community.github.io/helm-charts \
     "$MONITORING_CHART_VERSION" cluster/platform/kube-prometheus-stack.yaml
+  log "Installing platform: logs (Loki, Fluent Bit)"
+  install_release loki monitoring loki https://grafana.github.io/helm-charts \
+    "$LOKI_CHART_VERSION" cluster/platform/loki.yaml
+  install_release fluent-bit monitoring fluent-bit https://fluent.github.io/helm-charts \
+    "$FLUENT_BIT_CHART_VERSION" cluster/platform/fluent-bit.yaml
   log "Installing platform: CloudNativePG operator"
   install_release cnpg cnpg-system cloudnative-pg https://cloudnative-pg.github.io/charts \
     "$CNPG_CHART_VERSION" cluster/platform/cloudnative-pg.yaml

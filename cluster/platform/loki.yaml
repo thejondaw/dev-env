@@ -1,0 +1,68 @@
+# Logs storage: Loki (https://grafana.com/docs/loki/latest/) - Fluent Bit sends, Grafana queries
+# Installed by "mise run up" (scripts/cluster.sh). Chart version is pinned in the script.
+# One process with files on a volume: the chart defaults to a scalable cluster with object storage
+# and memory caches of 9 GB.
+deploymentMode: SingleBinary
+
+loki:
+  # One tenant - no auth header needed between Fluent Bit, Loki & Grafana
+  auth_enabled: false
+  commonConfig:
+    replication_factor: 1
+  storage:
+    type: filesystem
+  schemaConfig:
+    configs:
+      - from: "2026-01-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: index_
+          period: 24h
+  # Same window as metrics (cluster/platform/kube-prometheus-stack.yaml)
+  limits_config:
+    retention_period: 72h
+  compactor:
+    retention_enabled: true
+    delete_request_store: filesystem
+  # Grafana's log pattern detection - not used here
+  pattern_ingester:
+    enabled: false
+
+singleBinary:
+  replicas: 1
+  # Logs survive "mise run stop" (local-path volume inside the cluster)
+  persistence:
+    size: 2Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+# Components of the scalable mode
+read:
+  replicas: 0
+write:
+  replicas: 0
+backend:
+  replicas: 0
+# Memory caches: 1 GB + 8 GB by default; a single small instance doesn't need them
+chunksCache:
+  enabled: false
+resultsCache:
+  enabled: false
+# nginx in front of Loki - with one instance, clients talk to it directly
+gateway:
+  enabled: false
+# Watches ConfigMaps for alert rules - one more Python process (~75 MB), not used
+sidecar:
+  rules:
+    enabled: false
+# Self-tests that write synthetic logs all the time
+lokiCanary:
+  enabled: false
+test:
+  enabled: false

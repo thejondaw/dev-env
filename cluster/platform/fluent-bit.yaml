@@ -1,0 +1,85 @@
+# Log collector: Fluent Bit (https://docs.fluentbit.io) on every node - container logs -> Loki
+# Installed by "mise run up" (scripts/cluster.sh). Chart version is pinned in the script.
+
+# Container logs only: k3d nodes are containers - no journald, no /etc/machine-id
+# (the chart mounts it by default, and the pod wouldn't start)
+daemonSetVolumes:
+  - name: varlog
+    hostPath:
+      path: /var/log
+daemonSetVolumeMounts:
+  - name: varlog
+    mountPath: /var/log
+
+config:
+  inputs: |
+    [INPUT]
+        Name tail
+        Path /var/log/containers/*.log
+        # Own logs would loop: every delivery problem is logged, and that line is shipped too
+        Exclude_Path /var/log/containers/fluent-bit-*.log
+        multiline.parser cri
+        Tag kube.*
+        # Read position survives restarts: no lost or duplicated lines
+        DB /var/log/fluent-bit-tail.db
+        Mem_Buf_Limit 5MB
+        Skip_Long_Lines On
+
+  # Node.js stack traces: a line, then "    at ..." lines - one log entry per error, not one per line
+  customParsers: |
+    [MULTILINE_PARSER]
+        Name nodejs_stack
+        Type regex
+        Flush_Timeout 1000
+        Rule "start_state" "/^\S/" "cont"
+        Rule "cont" "/^\s+at /" "cont"
+
+  filters: |
+    # Before the kubernetes filter: lines are still grouped per container log file
+    [FILTER]
+        Name multiline
+        Match kube.*
+        multiline.key_content log
+        multiline.parser nodejs_stack
+
+    [FILTER]
+        Name kubernetes
+        Match kube.*
+        # Lines go to Loki as written; JSON is parsed at query time (LogQL "| json")
+        Merge_Log Off
+        Labels On
+        Annotations Off
+        # A pod can opt out: annotation fluentbit.io/exclude: "true"
+        K8S-Logging.Exclude On
+
+  # Few labels (streams), the rest as structured metadata - Loki stays fast and small.
+  # Query: {namespace="dev", app="api"} | stream="stderr"
+  # Fluent Bit's config format has no line continuation - the Labels line stays long
+  # yamllint disable rule:line-length
+  outputs: |
+    [OUTPUT]
+        Name loki
+        Match kube.*
+        Host loki.monitoring.svc.cluster.local
+        Port 3100
+        Labels job=fluent-bit, namespace=$kubernetes['namespace_name'], app=$kubernetes['labels']['app.kubernetes.io/name'], container=$kubernetes['container_name']
+        Structured_Metadata pod=$kubernetes['pod_name'], stream=$stream
+        # The record keeps its timestamp without the "time" key
+        Remove_Keys kubernetes, stream, _p, time
+        # Only the "log" key is left - send the line itself, not {"log": "..."}
+        Drop_Single_Key raw
+        Retry_Limit 10
+  # yamllint enable rule:line-length
+
+# Delivery metrics (records in & out, errors, retries) for Prometheus, and a dashboard in Grafana
+serviceMonitor:
+  enabled: true
+dashboards:
+  enabled: true
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi
