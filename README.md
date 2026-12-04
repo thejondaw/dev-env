@@ -84,7 +84,7 @@ ssh -N -L 8081:localhost:8080 user@vm-address   # keep it open; Ctrl+C closes th
 - `http://<vm-ip>:8080` doesn't work on purpose: the port isn't open to the network, and the ingress routes by host name
 - `8081` on your side in case your laptop runs its own cluster on `8080`; any free port works
 
-**System requirements:** 4 GB RAM (8 GB with observability), 25 GB disk.
+**System requirements:** 6 GB RAM (4 GB works, tight), 2 CPUs, 25 GB disk. Cluster, apps & monitoring take ~2.5 GB.
 Kubernetes evicts pods when the disk is ~90% full. `mise run doctor` checks all of it;
 `deploy` and `dev` stop early with a clear message if the cluster or its platform is not ready.
 

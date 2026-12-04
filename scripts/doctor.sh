@@ -3,10 +3,12 @@
 # Exit code 1 if something blocks the local cluster, warnings don't fail.
 set -uo pipefail
 
-# Thresholds from real runs: the whole stack works in a VM with 3.3 GB RAM;
+# Thresholds from real runs: cluster, apps & monitoring take ~2.5 GB. A VM with 3.3 GB RAM & 2 CPUs ran it,
+# but swapped 1 GB - Kubernetes stalled, Grafana missed its health checks and operators restarted.
 # Kubernetes evicts pods (disk-pressure) at ~90% disk usage
-MIN_RAM_GB=3
-REC_RAM_GB=8          # with observability (Prometheus, Loki)
+MIN_RAM_GB=4
+REC_RAM_GB=6          # room for logs (Loki) & builds next to the cluster
+MAX_SWAP_USED_MB=256
 MIN_DISK_FREE_GB=5
 REC_DISK_FREE_GB=10   # images, PostgreSQL data & logs grow over time
 MAX_DISK_USED_PCT=85
@@ -104,11 +106,22 @@ fi
 ram="$(awk -v mb="$ram_mb" 'BEGIN {printf "%.1f GB", mb / 1024}')"
 # MemTotal is a bit below the installed RAM - allow 0.5 GB of slack
 if [ "$ram_mb" -lt $(( MIN_RAM_GB * 1024 - 512 )) ]; then
-  fail "RAM: ${ram} - at least ${MIN_RAM_GB} GB needed"
+  fail "RAM: ${ram} - at least ${MIN_RAM_GB} GB needed: cluster, apps & monitoring take ~2.5 GB, plus the OS"
+  hint "a VM: give it ${REC_RAM_GB} GB in the hypervisor settings"
 elif [ "$ram_mb" -lt $(( REC_RAM_GB * 1024 - 512 )) ]; then
-  warn "RAM: ${ram} - enough for the apps, ${REC_RAM_GB} GB recommended for observability"
+  warn "RAM: ${ram} - works, but tight; ${REC_RAM_GB} GB recommended (logs, image builds)"
 else
   ok "RAM: ${ram}"
+fi
+
+# Swap in use = memory ran out at some point. Kubernetes doesn't cope well: everything slows down,
+# health checks time out, pods restart. Pages stay in swap until used, so this also catches past pressure
+if [ "$OS" != "macos" ]; then
+  swap_used_mb="$(awk '/^SwapTotal:/ {t=$2} /^SwapFree:/ {f=$2} END {print int((t - f) / 1024)}' /proc/meminfo)"
+  if [ "$swap_used_mb" -ge "$MAX_SWAP_USED_MB" ]; then
+    warn "swap in use: ${swap_used_mb} MB - memory ran out at some point: Kubernetes stalls, pods restart"
+    hint "more RAM for the machine, or fewer programs next to the cluster"
+  fi
 fi
 
 # Images, k3s & PostgreSQL live under the engine's data directory - usually on the root filesystem
