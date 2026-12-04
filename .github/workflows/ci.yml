@@ -1,0 +1,110 @@
+# CI - the real gate before a merge: git hooks give fast feedback on a laptop, but can be skipped.
+# Runs the same mise tasks as the hooks, with the same pinned tool versions (.mise.toml, mise.lock):
+# "passes on my laptop, fails in CI" means a real difference, not a different linter version.
+#
+#   mise run lint   # platform code - blocks the merge
+#   mise run test   # unit tests of the applications
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+# Least privilege: nothing by default, every job asks for what it needs
+permissions: {}
+
+# A new push to a pull request cancels the outdated run; runs on develop & main always finish
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Lint platform code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks scans the whole history
+          persist-credentials: false
+
+      # Cache downloads, not installed tools: mise checks every cached file against mise.lock,
+      # so a poisoned cache can't change what gets installed
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mise/downloads-cas
+          key: mise-downloads-${{ runner.os }}-${{ hashFiles('mise.lock') }}
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.0 # same as min_version in .mise.toml
+          cache: false
+
+      # All linters run to the end: every finding at once, full output only of failed linters
+      - name: Lint
+        run: mise run --continue-on-error --output summary lint
+        env:
+          # zizmor: online audits too (known vulnerable or impostor actions)
+          GH_TOKEN: ${{ github.token }}
+
+      # Squash merge turns the pull request title into the commit message on develop
+      - name: Pull request title is a Conventional Commit
+        if: github.event_name == 'pull_request'
+        run: |
+          # cog prints the author next to the message and crashes without a git identity - runners have none.
+          # Repository-local, nothing is committed.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898141+github-actions[bot]@users.noreply.github.com"
+          mise x -- cog verify "$TITLE"
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+
+  test:
+    name: Unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/mise/downloads-cas
+          key: mise-downloads-${{ runner.os }}-${{ hashFiles('mise.lock') }}
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.12.0
+          cache: false
+
+      # Known bugs are marked test.failing - they are reported, not fixed, and don't fail the run
+      - name: Unit tests
+        run: mise run test
+
+  # One required status check for branch protection, whatever jobs are added later
+  ci-ok:
+    name: CI OK
+    if: always()
+    needs: [lint, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      # "skipped" is fine (a job that doesn't apply to this event), failure & cancelled are not
+      - name: All jobs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "::error::a required job finished with: $result"; exit 1 ;;
+            esac
+          done

@@ -25,6 +25,10 @@ pre-commit:
       glob: "*.sh"
       run: mise x -- shellcheck {staged_files}
 
+    - name: workflows
+      glob: ".github/workflows/*.{yml,yaml}"
+      run: mise x -- actionlint {staged_files} && mise x -- zizmor --no-progress --offline {staged_files}
+
     # Report only - "|| true" keeps the commit going, findings are printed
     - name: eslint-api
       root: apps/api/
@@ -47,9 +51,9 @@ pre-push:
     # Platform code: a broken chart blocks the push
     - name: helm-lint
       glob: "deploy/**"
-      run: mise run --quiet helm-lint
+      run: mise run --output summary lint:helm
 
     # Unit tests; known bugs are marked test.failing and don't fail the run.
     # Full output only on failure - passing tests print logs & stack traces of the known bugs
     - name: unit-tests
-      run: out=$(mise run test 2>&1) && echo "unit tests passed" || { printf '%s\n' "$out"; exit 1; }
+      run: mise run --output summary test
