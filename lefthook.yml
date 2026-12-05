@@ -1,11 +1,5 @@
-# Git hooks - installed automatically when you enter the directory (mise task "setup:hooks")
-#
-# Fast feedback on your laptop before CI. CI is the real gate: hooks can be skipped (git commit --no-verify).
-# Every tool runs through "mise x" - works without an activated shell too (IDE, GUI git clients).
-#
-# Policy:
-#   platform code (YAML, Dockerfiles, scripts) & secrets - BLOCK the commit
-#   application code (apps/*/src)                       - REPORT only (known bugs are not fixed here)
+# Git hooks. Installed on cd (mise). CI is the real gate - hooks can be skipped (--no-verify)
+# Platform code & secrets: BLOCK. App code: REPORT only (bugs stay)
 
 pre-commit:
   parallel: true
@@ -25,15 +19,18 @@ pre-commit:
       glob: "*.sh"
       run: mise x -- shellcheck {staged_files}
 
+    - name: sops
+      glob: "*.enc.yaml"
+      run: mise x -- scripts/telegram.sh check
+
     - name: alert-rules
       glob: "deploy/{charts/checks,argocd}/rules/*.yaml"
       run: mise run --output summary lint:rules
 
     - name: workflows
-      glob: ".github/workflows/*.{yml,yaml}"
-      run: mise x -- actionlint {staged_files} && mise x -- zizmor --no-progress --offline {staged_files}
+      glob: ".github/**/*.{yml,yaml}"
+      run: mise x -- actionlint && mise x -- zizmor --no-progress --offline .github
 
-    # Report only - "|| true" keeps the commit going, findings are printed
     - name: eslint-api
       root: apps/api/
       glob: "*.js"
@@ -46,18 +43,15 @@ pre-commit:
 
 commit-msg:
   jobs:
-    # Conventional Commits: feat: ..., fix(api): ..., chore!: ...
-    - name: conventional-commit
+    - name: conventional-commit # feat: Add X, fix(api): Fix Y
       run: mise x -- cog verify --file {1}
 
 pre-push:
   jobs:
-    # Platform code: a broken chart blocks the push
     - name: helm-lint
       glob: "deploy/**"
       run: mise run --output summary lint:helm
 
-    # Misconfigurations in what the cluster really gets (rendered charts) & Dockerfiles
     - name: iac
       glob:
         - "deploy/**"
@@ -66,7 +60,5 @@ pre-push:
         - ".trivy/**"
       run: mise run --output summary lint:iac
 
-    # Unit tests; known bugs are marked test.failing and don't fail the run.
-    # Full output only on failure - passing tests print logs & stack traces of the known bugs
-    - name: unit-tests
+    - name: unit-tests # Output ONLY on failure
       run: mise run --output summary test

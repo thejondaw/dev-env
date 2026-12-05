@@ -1,0 +1,39 @@
+# Telegram route. Applied by scripts/telegram.sh, chat id from secret.enc.yaml
+# Operator adds namespace="prod" matcher. ONLY critical - warnings (known bugs) stay in Grafana
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: telegram
+  namespace: prod
+  labels:
+    app.kubernetes.io/part-of: local-k8s-platform
+spec:
+  route:
+    receiver: telegram
+    matchers:
+      - name: severity
+        value: critical
+        matchType: "="
+    groupBy: [alertname]
+    groupWait: 30s
+    groupInterval: 5m
+    repeatInterval: 4h
+  receivers:
+    - name: telegram
+      telegramConfigs:
+        - botToken:
+            name: alertmanager-telegram
+            key: bot-token
+          chatID: __CHAT_ID__
+          sendResolved: true
+          parseMode: HTML
+          # Texts escaped (html) - "<commit>" would break Telegram HTML
+          message: |-
+            {{ range .Alerts -}}
+            {{ if eq .Status "firing" }}🔴 {{ else }}✅ resolved: {{ end -}}
+            <b>{{ .Labels.alertname | html }}</b> ({{ .Labels.namespace | html }})
+            {{ .Annotations.summary | html }}
+            {{ if eq .Status "firing" }}{{ with .Annotations.description }}<i>{{ . | html }}</i>
+            {{ end }}{{ with .Labels.bug }}Known bug: {{ . | html }}
+            {{ end }}{{ end }}
+            {{ end -}}

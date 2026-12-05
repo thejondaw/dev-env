@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# Helm charts x values files - every combination that gets deployed, listed once.
-#
-#   lint          helm lint --strict every combination
-#   render DIR    helm template every combination into DIR/<name>.yaml - what the cluster really gets
-#   scan          render & scan for misconfigurations (Trivy, exceptions in .trivyignore.yaml).
-#                 Scanners need rendered manifests: a chart with required values is silently skipped.
+# Every chart x values combo that gets deployed
+#   lint | render DIR | scan (trivy on RENDERED manifests - raw charts get skipped)
 set -euo pipefail
 
 # name | namespace | chart | values files
@@ -28,7 +24,7 @@ each() {
     read -r name <<<"$name"; read -r namespace <<<"$namespace"; read -r chart <<<"$chart"
     args=(--namespace "$namespace")
     for file in $files; do args+=(-f "deploy/values/${file}"); done
-    # Set by Skaffold (locally) or Argo CD (production) - any value works for checks
+    # Set by Skaffold / Argo CD at deploy
     if [ "$chart" = "deploy/charts/app" ]; then
       args+=(--set image.repository=check --set image.tag=check)
     fi
@@ -37,7 +33,6 @@ each() {
     fi
     case "$action" in
       lint)
-        # Every combination is checked, output only of the failed ones
         if output="$(helm lint --strict "$chart" "${args[@]}" 2>&1)"; then
           echo "ok:     ${name}"
         else
@@ -64,11 +59,10 @@ case "${1:-}" in
     out="$(mktemp -d)"
     trap 'rm -rf "$out"' EXIT
     each render "$out"
-    # --skip-check-update: checks built into the pinned Trivy version - same results locally & in CI.
-    # --config-data: our settings for the checks (trusted registries)
+    # Built-in checks only - same result locally & CI
     (cd "$out" && trivy config --quiet --skip-check-update --exit-code 1 \
       --ignorefile "${OLDPWD}/.trivyignore.yaml" --config-data "${OLDPWD}/.trivy" .)
-    echo "no misconfigurations in rendered manifests"
+    echo "No misconfigurations"
     ;;
   *) echo "usage: $0 lint|render DIR|scan" >&2; exit 1 ;;
 esac

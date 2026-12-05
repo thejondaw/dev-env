@@ -1,0 +1,8 @@
+# Who can decrypt *.enc.yaml. Public keys ONLY
+creation_rules:
+  - path_regex: \.enc\.yaml$
+    encrypted_regex: ^(data|stringData)$ # Values only, names stay readable
+    age: age1y8t2hvpd6enu9cg9ghpd4ak3mkwp68ww0m40r63cychufgchfe4sjpga6u
+stores:
+  yaml:
+    indent: 2

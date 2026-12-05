@@ -1,18 +1,12 @@
-# Conventional Commits & releases - cocogitto (https://docs.cocogitto.io)
-#   cog verify    commit messages (git hook) & pull request titles (CI)
-#   cog bump      the next version from the commits since the last release - scripts/release.sh, README "Releases"
+# Commits & releases - cocogitto. Version = tag on main, NO bump commit (main is PR-only)
 tag_prefix = "v"
-# A version is a tag on main - nothing is written or committed: main & develop change through pull requests only
 branch_whitelist = ["main"]
 disable_bump_commit = true
 disable_changelog = true
-# develop gets into main with a merge commit ("Merge pull request #N ...") - not a Conventional Commit,
-# and it brings no change of its own
 ignore_merge_commits = true
 
 [changelog]
-# Release notes (cog changelog) for GitHub Releases: commits & links, no author names
 template = ".github/release-notes.tera"
 remote = "github.com"
 owner = "thejondaw"
-repository = "dev-env"
+repository = "local-k8s-platform"

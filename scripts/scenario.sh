@@ -1,16 +1,9 @@
 #!/usr/bin/env bash
-# Reproduce known bugs that need special conditions - and watch the platform detect them.
-# Live view: Grafana -> dashboard "Known bugs (dev)" (mise run grafana). Needs: mise run deploy
-#
-#   db-outage [seconds]         the database goes down, then comes back (default: 180 s).
-#                               CloudNativePG hibernation: the pods stop, the data stays on its volume.
-#                               Shows bug api-no-response: the API logs the error and never answers
-#   load [seconds] [visitors]   parallel visitors on the page (default: 60 s, 10 visitors).
-#                               Shows bug api-connection-per-request: a database login for every request,
-#                               the API's CPU spent on password hashing
+# Reproduce known bugs, watch Grafana "Known bugs (dev)"
+#   db-outage [s]          DB down then back -> api-no-response
+#   load [s] [visitors]    parallel visitors -> api-connection-per-request
 set -euo pipefail
-# Decimal point in printf, sort & awk - whatever the system language
-export LC_ALL=C
+export LC_ALL=C # Decimal point in printf/awk
 
 NS="dev"
 WEB="web.localhost:8080"
@@ -35,19 +28,18 @@ loki_alert_state() { # Loki ruler, through Grafana
   ingress_get "$GRAFANA" /api/datasources/proxy/uid/loki/prometheus/api/v1/rules |
     jq -r --arg name "$1" '[.data.groups[].rules[] | select(.name == $name) | .state][0] // "unknown"'
 }
-logins_by_api() { # logins_by_api <seconds> <until, Unix time> - PostgreSQL logs every login (log_connections)
+logins_by_api() { # logins_by_api <seconds> <until, Unix time>
   local query="sum(count_over_time({namespace=\"${NS}\", app=\"postgresql\"} |= \"connection authorized\""
   query+=" | json user=\"record.user_name\" | user=\"app\" [$1s]))"
   ingress_get "$GRAFANA" /api/datasources/proxy/uid/loki/loki/api/v1/query --get \
     --data-urlencode "query=${query}" --data-urlencode "time=$2" | jq -r '.data.result[0].value[1] // "0"'
 }
-deployed() { kubectl -n "$NS" get cluster.postgresql.cnpg.io/db deploy/api deploy/web >/dev/null 2>&1 || die "not deployed - run: mise run deploy"; }
+deployed() { kubectl -n "$NS" get cluster.postgresql.cnpg.io/db deploy/api deploy/web >/dev/null 2>&1 || die "Not deployed - mise run deploy"; }
 clock() { printf '%d:%02d' $(($1 / 60)) $(($1 % 60)); }
 
 # --- db-outage ---
 
 database_up() {
-  # No annotation - no hibernation; idempotent
   kubectl -n "$NS" annotate cluster db cnpg.io/hibernation- >/dev/null 2>&1 || true
 }
 page_status() {
@@ -55,7 +47,7 @@ page_status() {
   code="$(ingress_get "$WEB" / --max-time 5 -o /dev/null -w '%{http_code}' || true)"
   [ "$code" != 000 ] && echo "$code" || echo "no answer (5 s)"
 }
-alerts_now() { # alerts this scenario raises, with state
+alerts_now() {
   local alerts
   alerts="$(prometheus "ALERTS{namespace=\"${NS}\", alertname=~\"APINotAnswering|WebPageBroken|WebServerErrors\"}" \
     '[.[] | "\(.metric.alertname) \(.metric.alertstate)"] | join(", ")')"
@@ -70,13 +62,12 @@ db_outage() {
   deployed
   trap 'database_up; rm -rf "$tmp"' EXIT
 
-  echo "Database outage for ${duration} s (CloudNativePG hibernation - the data stays). Ctrl+C brings it back."
-  echo "Watch: Grafana -> Known bugs (${NS}), rows api-no-response & Overview"
+  echo "DB down for ${duration} s (data stays). Ctrl+C brings it back"
   kubectl -n "$NS" annotate cluster db cnpg.io/hibernation=on --overwrite >/dev/null
   start=$SECONDS
   kubectl -n "$NS" wait pod -l cnpg.io/cluster=db --for=delete --timeout=120s >/dev/null
 
-  # A visitor opens the page once the database is gone, and waits - until a minute after the outage
+  # Visitor opens page during outage and waits
   visitor_start=$SECONDS
   ingress_get "$WEB" / --max-time $((duration + 60)) -o /dev/null -w '%{http_code} %{time_total}' >"$visitor" &
 
@@ -88,24 +79,23 @@ db_outage() {
     sleep 15
   done
 
-  echo "The database comes back..."
+  echo "DB coming back..."
   database_up
   start=$SECONDS
   until [ "$(page_status)" = 200 ]; do
-    [ $((SECONDS - start)) -lt 300 ] || die "the page still fails 5 min after the database came back"
+    [ $((SECONDS - start)) -lt 300 ] || die "Page still broken 5 min after DB is back"
     sleep 3
   done
-  echo "The page works again $((SECONDS - start)) s later - no restart needed."
+  echo "Page works again after $((SECONDS - start)) s"
   back=$((SECONDS - visitor_start))
 
   wait || true
   read -r code took <"$visitor" || true
   if [ "${code:-000}" = 000 ]; then
-    printf 'A visitor who opened the page during the outage: no answer in %.0f s - the page worked again after %d s.\n' \
+    printf 'Visitor during outage: NO answer in %.0f s (page back after %d s) - bug api-no-response\n' \
       "${took:-0}" "$back"
-    echo "  The API logged the error and never answered; web waits for it without a timeout (bug api-no-response)."
   else
-    printf 'A visitor who opened the page during the outage: %s after %.0f s.\n' "$code" "$took"
+    printf 'Visitor during outage: %s after %.0f s\n' "$code" "$took"
   fi
 }
 
@@ -115,10 +105,8 @@ load() {
   local duration="${1:-60}" visitors="${2:-10}" results="${tmp}/results" curl_pid end requests logins throttled limit
   deployed
 
-  echo "Load: ${visitors} parallel visitors on the page for ${duration} s."
-  echo "Watch: Grafana -> Known bugs (${NS}), row api-connection-per-request"
-  # One line per response, to stderr: unbuffered - nothing is lost when curl is stopped.
-  # The URL range is read lazily: curl runs until stopped, not to the end of the range
+  echo "Load: ${visitors} visitors for ${duration} s"
+  # stderr = unbuffered, nothing lost on kill
   curl -s --parallel --parallel-max "$visitors" --resolve "${WEB}:127.0.0.1" \
     -o /dev/null -w '%{stderr}%{http_code} %{time_total}\n' "http://${WEB}/?load=[1-10000000]" 2>"$results" &
   curl_pid=$!
@@ -127,7 +115,7 @@ load() {
   wait "$curl_pid" 2>/dev/null || true
   end="$(date +%s)"
   requests="$(wc -l <"$results")"
-  [ "$requests" -gt 0 ] || die "no responses - is the page up? mise run e2e"
+  [ "$requests" -gt 0 ] || die "No responses - page up?"
 
   awk -v d="$duration" '{n[$1]++} END {
     printf "Requests: %d in %d s (%.1f/s), status:", NR, d, NR / d
@@ -138,14 +126,14 @@ load() {
     printf "Response time: median %.2f s, 95%% within %.2f s, slowest %.2f s\n", t[int(NR * 0.5) + 1], t[int(NR * 0.95) + 1], t[NR]
   }'
 
-  echo "Waiting for logs & metrics to arrive..."
+  echo "Waiting for logs & metrics..."
   sleep 30
   logins="$(logins_by_api "$duration" "$end")"
   throttled="$(prometheus "sum(rate(container_cpu_cfs_throttled_periods_total{namespace=\"${NS}\", container=\"api\"}[${duration}s])) / sum(rate(container_cpu_cfs_periods_total{namespace=\"${NS}\", container=\"api\"}[${duration}s]))" \
     '.[0].value[1] // "0" | tonumber * 100 | round' "$end")"
   limit="$(kubectl -n "$NS" get deploy api -o jsonpath='{.spec.template.spec.containers[0].resources.limits.cpu}')"
-  echo "Database logins by the API: ${logins} for ${requests} page views - a new connection each (bug api-connection-per-request)."
-  echo "API CPU at its limit (${limit:-none}) ${throttled}% of the time: password hashing (SCRAM) for every new connection."
+  echo "DB logins by API: ${logins} for ${requests} views - bug api-connection-per-request"
+  echo "API CPU throttled (limit ${limit:-none}): ${throttled}% of time - password hashing per connection"
 }
 
 case "${1:-}" in

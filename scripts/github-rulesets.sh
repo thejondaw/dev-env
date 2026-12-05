@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# Branch protection as code - "mise run github:rulesets" applies .github/rulesets/<name>.json to the repository.
-# Creates the ruleset, or updates the existing one with the same name (= file name). Idempotent.
-#
-# Maintainers only: needs the GitHub CLI logged in as a repository admin (gh auth login).
+# Apply .github/rulesets/*.json (branch protection). Needs gh as repo admin
 set -euo pipefail
 
-command -v gh >/dev/null || { echo "ERROR: GitHub CLI (gh) is required: https://cli.github.com" >&2; exit 1; }
+command -v gh >/dev/null || { echo "ERROR: Needs gh" >&2; exit 1; }
 repo="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
 
 for file in .github/rulesets/*.json; do

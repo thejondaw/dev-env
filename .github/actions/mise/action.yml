@@ -1,0 +1,15 @@
+# Pinned tools from .mise.toml. Run after checkout
+name: mise
+description: Install tools, cache downloads
+runs:
+  using: composite
+  steps:
+    # Downloads ONLY - mise checks each against mise.lock, poisoned cache can't change tools
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/mise/downloads-cas
+        key: mise-downloads-${{ runner.os }}-${{ hashFiles('mise.lock') }}
+    - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      with:
+        version: 2026.12.0 # = min_version in .mise.toml
+        cache: false

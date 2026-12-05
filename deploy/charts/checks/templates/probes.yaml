@@ -1,4 +1,3 @@
-# One Probe per check: Prometheus asks the exporter to call the target every interval
 {{- range .Values.checks }}
 ---
 apiVersion: monitoring.coreos.com/v1
