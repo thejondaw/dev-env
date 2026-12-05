@@ -4,10 +4,6 @@
 [![Release](https://img.shields.io/github/v/release/thejondaw/local-k8s-platform)](https://github.com/thejondaw/local-k8s-platform/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[![CI](https://github.com/thejondaw/dev-env/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/thejondaw/dev-env/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/thejondaw/dev-env)](https://github.com/thejondaw/dev-env/releases)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-
 Local Kubernetes dev environment. **$0, no cloud.**
 Same images, charts, DB, secrets & GitOps as "prod" - only values differ.
 
