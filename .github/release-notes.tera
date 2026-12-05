@@ -1,4 +1,4 @@
-{#- Release notes (cog changelog, scripts/release.sh): changes by type with links to the commits, no author names -#}
+{#- GitHub Release notes: commits by type, no authors -#}
 {% for type, typed_commits in commits | sort(attribute="type") | group_by(attribute="type") -%}
 ### {{ type | upper_first }}
 {% for commit in typed_commits -%}

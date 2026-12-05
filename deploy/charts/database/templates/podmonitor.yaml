@@ -1,5 +1,4 @@
 {{- if .Values.metrics.enabled }}
-# Prometheus scrapes every instance: connections, transactions, replication, locks (CloudNativePG exporter)
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:

@@ -1,5 +1,4 @@
-# Metric alerts (Prometheus). Labels: severity; bug - id of a known bug (README), the alert fires by design.
-# Namespace in queries & labels: a placeholder set to the release namespace at deploy (templates/rules.yaml)
+# Metric alerts. "bug" = known bug, fires BY DESIGN. __NAMESPACE__ set at deploy
 groups:
   - name: availability
     rules:

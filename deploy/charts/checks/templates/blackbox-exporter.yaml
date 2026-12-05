@@ -1,5 +1,4 @@
-# Blackbox exporter: on Prometheus' request, calls a URL like a client would and reports the result
-# (probe_success, probe_duration_seconds, probe_http_status_code)
+# Blackbox exporter: calls URLs like a client, Prometheus scrapes result (probe_success)
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -31,7 +30,6 @@ spec:
         {{- include "checks.labels" . | nindent 8 }}
         {{- include "checks.exporterLabels" . | nindent 8 }}
       annotations:
-        # New modules -> new pod: the exporter reads its config at start
         checksum/config: {{ toYaml .Values.modules | sha256sum }}
     spec:
       automountServiceAccountToken: false
@@ -90,7 +88,7 @@ spec:
       targetPort: http
       protocol: TCP
 ---
-# Only Prometheus asks for checks
+# ONLY Prometheus can call it
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

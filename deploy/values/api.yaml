@@ -1,19 +1,17 @@
-# API - internal service: only web can reach it, it reads time from PostgreSQL
+# API: internal, ONLY web reaches it. Reads time from PostgreSQL
 containerPort: 3000
 
 env:
-  DBHOST: db-rw # CloudNativePG service of the primary (read-write)
+  DBHOST: db-rw # Primary (read-write)
   DBPORT: "5432"
   DB: app
 
-# Secret "db-app" is created by the CloudNativePG operator
-secretEnv:
+secretEnv: # Secret from CloudNativePG
   DBUSER: {secret: db-app, key: username}
   DBPASS: {secret: db-app, key: password}
 
 readinessProbe:
-  path: /api/status # answers only when the database is reachable
+  path: /api/status # Ready ONLY when DB reachable
 
 networkPolicy:
-  # blackbox-exporter: synthetic checks (deploy/charts/checks)
   allowFromApps: [web, blackbox-exporter]

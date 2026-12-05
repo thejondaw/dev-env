@@ -1,20 +1,14 @@
-# GitOps: Argo CD (https://argo-cd.readthedocs.io) keeps namespace "prod" equal to the branch main.
-# Installed by "mise run prod" (scripts/cluster.sh), not by "up": production costs ~0.8 GB of RAM.
-# Chart version is pinned in the script. What it deploys: deploy/argocd
-# Trimmed for a laptop: one replica each, no single sign-on, no ApplicationSets, no notifications.
-
+# GitOps: Argo CD keeps namespace prod = branch main. Installed by mise run prod
+# Trimmed: 1 replica, no SSO, no ApplicationSets, no notifications
 global:
   domain: argocd.localhost
 
 configs:
   params:
-    # Plain HTTP behind the ingress: Traefik listens on this machine only (cluster/k3d.yaml)
-    server.insecure: true
+    server.insecure: true # HTTP behind ingress, localhost only
   cm:
-    # Look without logging in, like Grafana; changes need the admin login (mise run grafana)
-    users.anonymous.enabled: true
-    # Check Git every minute (default: 3) - a merge into main shows up in prod sooner
-    timeout.reconciliation: 60s
+    users.anonymous.enabled: true # Read-only without login
+    timeout.reconciliation: 60s # Check Git every minute
   rbac:
     policy.default: role:readonly
 
@@ -31,10 +25,9 @@ server:
       cpu: 10m
       memory: 48Mi
     limits:
-      memory: 192Mi
+      memory: 512Mi
 
-# Syncs applications; its metrics tell the state of every app (argocd_app_info: sync & health)
-controller:
+controller: # Metrics: argocd_app_info (sync & health)
   metrics:
     enabled: true
     serviceMonitor:
@@ -44,9 +37,8 @@ controller:
       cpu: 50m
       memory: 192Mi
     limits:
-      memory: 512Mi
+      memory: 1Gi
 
-# Renders manifests from Git (Helm charts)
 repoServer:
   metrics:
     enabled: true
@@ -57,7 +49,7 @@ repoServer:
       cpu: 20m
       memory: 64Mi
     limits:
-      memory: 256Mi
+      memory: 512Mi
 
 redis:
   resources:
@@ -65,14 +57,11 @@ redis:
       cpu: 10m
       memory: 16Mi
     limits:
-      memory: 64Mi
+      memory: 128Mi
 
-# Single sign-on - only the local admin here
 dex:
   enabled: false
-# Generates Applications from templates - the app-of-apps chart does that job here
 applicationSet:
   replicas: 0
-# Messages about syncs - alerts come from Prometheus & Alertmanager
 notifications:
   enabled: false

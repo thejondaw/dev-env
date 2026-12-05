@@ -8,8 +8,7 @@ metadata:
   labels:
     app.kubernetes.io/part-of: dev-env
     app.kubernetes.io/managed-by: {{ $.Release.Service }}
-  # Deleting the Application deletes what it deployed
-  finalizers:
+  finalizers: # Delete app = delete what it deployed
     - resources-finalizer.argocd.argoproj.io/foreground
 spec:
   project: default
@@ -18,10 +17,8 @@ spec:
     targetRevision: {{ $.Values.targetRevision }}
     path: deploy/charts/{{ .chart }}
     helm:
-      # Names inside the charts come from the release name: Secret db-app, service api...
       releaseName: {{ .name }}
-      # Relative to the chart: the same files Skaffold uses locally (skaffold.yaml)
-      valueFiles:
+      valueFiles: # Same files as Skaffold
         {{- with .values }}
         - ../../values/{{ . }}
         {{- end }}
@@ -37,12 +34,10 @@ spec:
     server: https://kubernetes.default.svc
     namespace: {{ $.Values.namespace }}
   syncPolicy:
-    # Git is the truth: changes are applied, removed resources deleted, manual edits in the cluster reverted
-    automated:
+    automated: # Git = truth. Manual edits reverted
       prune: true
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
-      # Server-side apply, as Helm does locally: Kubernetes tracks which fields each tool owns
       - ServerSideApply=true
 {{- end }}

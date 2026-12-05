@@ -1,7 +1,5 @@
-# Production: namespace "prod" of the local cluster, deployed by Argo CD from the branch main (deploy/argocd).
-# Applied on top of every app's values. Local environment: deploy/values/local.yaml
+# Namespace prod (Argo CD from main)
 replicaCount: 3
-# PostgreSQL: primary + 2 replicas, automatic failover
 instances: 3
 
 storage:

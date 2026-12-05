@@ -1,0 +1,3 @@
+rules:
+  self-repository: # "$/" syntax - actionlint doesn't know it yet
+    disable: true

@@ -1,12 +1,10 @@
-# Deployment alerts: Argo CD reports every application's state (argocd_app_info: sync & health).
-# A plain file (templates/rules.yaml): no Helm templating, alert templates need no escaping
+# Deploy alerts from Argo CD metrics (argocd_app_info)
 groups:
   - name: gitops
     rules:
       - alert: AppOutOfSync
         expr: argocd_app_info{sync_status!="Synced"} == 1
-        # A merge is applied within ~1 min; longer means Argo CD can't apply it
-        for: 15m
+        for: 15m # Merge applies in ~1 min
         labels:
           severity: warning
           namespace: '{{ $labels.dest_namespace }}'
@@ -18,11 +16,9 @@ groups:
 
       - alert: AppUnhealthy
         expr: argocd_app_info{health_status!="Healthy"} == 1
-        # Right after a merge, images may still be in CI (~10 min): pods wait for them, old ones keep serving
-        for: 15m
+        for: 15m # Images may still be in CI after merge
         labels:
           severity: critical
-          # The namespace the app runs in, not Argo CD's: routed like the app's own alerts (prod -> Telegram)
           namespace: '{{ $labels.dest_namespace }}'
         annotations:
           summary: '{{ $labels.name }} is {{ $labels.health_status }} for 15 min'

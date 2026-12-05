@@ -1,20 +1,15 @@
-# YAML linter config - https://yamllint.readthedocs.io
 extends: default
 
 ignore: |
   node_modules/
-  # Helm templates are Go templates, not valid YAML until rendered
   **/templates/
-  # Written by sops: encrypted values & metadata in long lines (scripts/secrets.sh)
   *.enc.yaml
 
 rules:
-  # "---" at the top of every file is noise for config files
   document-start: disable
   line-length:
     max: 140
-  # GitHub Actions uses "on:" as a key
-  truthy:
+  truthy: # GitHub Actions "on:"
     allowed-values: ["true", "false", "on"]
     check-keys: false
   comments:
