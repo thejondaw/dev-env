@@ -1,21 +1,33 @@
 #!/usr/bin/env bash
 # Releases. Version = tag on main. fix -> patch, feat -> minor, ! -> major
-#   preview  next version & notes if develop merged into main
-#   open     same + open/update PR develop -> main (needs gh)
-#   publish  CI on main: tag, image tags X.Y.Z, GitHub Release. Re-run safe
+#   preview [X.Y.Z]  next version & notes if develop merged into main
+#   open [X.Y.Z]     same + open/update PR develop -> main (needs gh)
+#   publish          CI on main: tag, image tags X.Y.Z, GitHub Release. Re-run safe
+# X.Y.Z = exact version (e.g. 1.0.0), else from commits. CI reads it from PR title
 set -euo pipefail
 
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 SEMVER='^v[0-9]+\.[0-9]+\.[0-9]+$'
+forced="${2:+v${2#v}}"
+[ -z "$forced" ] || [[ "$forced" =~ $SEMVER ]] || die "Version must be X.Y.Z"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 # Empty if nothing to release
 next_version() {
   local version
+  if [ -n "$forced" ]; then
+    [ -z "$(git tag --list "$forced")" ] || die "${forced} already released"
+    echo "$forced"
+    return
+  fi
   version="$(cog bump --auto --dry-run 2>"${tmp}/cog.err")" || die "cog: $(cat "${tmp}/cog.err")"
   if [[ "$version" =~ $SEMVER ]]; then echo "$version"; fi
+}
+
+bump() { # Local tag only
+  if [ -n "$forced" ]; then cog bump --version "${forced#v}"; else cog bump --auto; fi
 }
 
 release_notes() {
@@ -41,7 +53,7 @@ preview() {
   cd "$repo"
   version="$(next_version)"
   [ -n "$version" ] || die "No fix/feat since last release"
-  cog bump --auto >/dev/null 2>&1 # Local tag, changelog needs it
+  bump >/dev/null 2>&1 # Changelog needs tag
   release_notes "$version" >"${tmp}/notes.md"
   cd - >/dev/null
 }
@@ -74,6 +86,8 @@ EOF
 publish() {
   local sha version previous image app
   sha="$(git rev-parse HEAD)"
+  # Release PR title "chore(release): vX.Y.Z" is in merge commit message
+  forced="$(git log -1 --format=%B | sed -n -E 's/^chore\(release\): (v[0-9]+\.[0-9]+\.[0-9]+)$/\1/p' | head -1)"
   # Already tagged = re-run
   version="$(git tag --points-at HEAD --list 'v*' | grep -E "$SEMVER" | sort -V | tail -1 || true)"
   if [ -z "$version" ]; then
@@ -82,7 +96,7 @@ publish() {
       echo "No fix/feat since last release"
       return
     fi
-    cog bump --auto >/dev/null # Local only, GitHub creates tag with release
+    bump >/dev/null # GitHub creates tag with release
   fi
   echo "Release ${version} (${sha:0:7})"
 
@@ -110,5 +124,5 @@ case "${1:-}" in
   preview) preview && show ;;
   open) open_pr ;;
   publish) publish ;;
-  *) die "usage: $0 preview | open | publish" ;;
+  *) die "usage: $0 preview|open [X.Y.Z] | publish" ;;
 esac
