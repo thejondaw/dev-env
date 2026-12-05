@@ -9,4 +9,4 @@ ignore_merge_commits = true
 template = ".github/release-notes.tera"
 remote = "github.com"
 owner = "thejondaw"
-repository = "dev-env"
+repository = "local-k8s-platform"

@@ -1,5 +1,5 @@
 {{- define "checks.labels" -}}
-app.kubernetes.io/part-of: dev-env
+app.kubernetes.io/part-of: local-k8s-platform
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 

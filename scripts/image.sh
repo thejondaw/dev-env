@@ -14,7 +14,7 @@ REGISTRY="${REGISTRY:-ghcr.io}"
 REPOSITORY="${GITHUB_REPOSITORY:-$(git remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')}"
 REPOSITORY="${REPOSITORY,,}"
 REVISION="${GITHUB_SHA:-$(git rev-parse HEAD)}"
-LOCAL_IMAGE="dev-env/${app}:build" # Never pushed
+LOCAL_IMAGE="local-k8s-platform/${app}:build" # Never pushed
 DIST="dist/${app}"
 REPORT="reports/images/${app}"
 
@@ -28,7 +28,7 @@ build() {
   docker build "${flags[@]}" \
     --label "org.opencontainers.image.source=https://github.com/${REPOSITORY}" \
     --label "org.opencontainers.image.revision=${REVISION}" \
-    --label "org.opencontainers.image.title=dev-env-${app}" \
+    --label "org.opencontainers.image.title=local-k8s-platform-${app}" \
     --tag "$LOCAL_IMAGE" "apps/${app}"
   docker save --output "${DIST}/image.tar" "$LOCAL_IMAGE"
 

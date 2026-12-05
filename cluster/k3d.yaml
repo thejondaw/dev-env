@@ -2,7 +2,7 @@
 apiVersion: k3d.io/v1alpha5
 kind: Simple
 metadata:
-  name: dev-env
+  name: local-k8s-platform
 
 servers: 1
 agents: 0

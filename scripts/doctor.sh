@@ -8,7 +8,7 @@ MAX_SWAP_USED_MB=256
 MIN_DISK_FREE_GB=5
 REC_DISK_FREE_GB=10
 MAX_DISK_USED_PCT=85 # Kubernetes evicts pods at ~90%
-CLUSTER="dev-env"
+CLUSTER="local-k8s-platform"
 REGISTRY="k3d-registry.localhost"
 
 failed=0

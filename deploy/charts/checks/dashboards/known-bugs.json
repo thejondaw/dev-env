@@ -3,7 +3,7 @@
   "title": "Known bugs (__NAMESPACE__)",
   "description": "Each known bug of the apps and the signals that detect it",
   "tags": [
-    "dev-env",
+    "local-k8s-platform",
     "known-bugs"
   ],
   "editable": true,
@@ -30,7 +30,7 @@
       "title": "",
       "options": {
         "mode": "markdown",
-        "content": "The apps have **known bugs on purpose**: the platform detects them, the code stays as it is ([README](https://github.com/thejondaw/dev-env#known-bugs-and-how-the-platform-detects-them)). One row per bug, with the signals that show it - **red here is expected**. Alerts on these signals carry the label `bug` (*Alerting → Alert rules*).\n\nSome bugs need special conditions. Reproduce them and watch this dashboard: `mise run scenario:db-outage` - the database goes down for a while; `mise run scenario:load` - parallel visitors on the page."
+        "content": "The apps have **known bugs on purpose**: the platform detects them, the code stays as it is ([README](https://github.com/thejondaw/local-k8s-platform#known-bugs)). One row per bug, with the signals that show it - **red here is expected**. Alerts on these signals carry the label `bug` (*Alerting → Alert rules*).\n\nSome bugs need special conditions. Reproduce them and watch this dashboard: `mise run scenario:db-outage` - the database goes down for a while; `mise run scenario:load` - parallel visitors on the page."
       },
       "id": 1,
       "gridPos": {

@@ -6,7 +6,7 @@ metadata:
   name: telegram
   namespace: prod
   labels:
-    app.kubernetes.io/part-of: dev-env
+    app.kubernetes.io/part-of: local-k8s-platform
 spec:
   route:
     receiver: telegram

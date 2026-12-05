@@ -4,7 +4,7 @@
 apiVersion: skaffold/v4beta13
 kind: Config
 metadata:
-  name: dev-env
+  name: local-k8s-platform
 
 build:
   local:
