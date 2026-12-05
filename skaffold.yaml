@@ -1,10 +1,6 @@
-# Build & deploy applications to the local cluster - https://skaffold.dev
-#
-#   mise run deploy   # build images, deploy database, api, web & their checks (namespace "dev")
-#   mise run dev      # same + rebuild/redeploy on change, stream logs (stage 4b: sync on save)
-#
-# Images go to the local registry of the cluster (discovered automatically by Skaffold).
-# Deployed with the same Helm charts as production - only values differ (deploy/values/local.yaml).
+# Build & deploy apps to namespace dev (https://skaffold.dev)
+# mise run deploy - once. mise run dev - watch, sync files on save
+# SAME charts as prod, only values differ
 apiVersion: skaffold/v4beta13
 kind: Config
 metadata:
@@ -13,8 +9,6 @@ metadata:
 build:
   local:
     push: true
-    # Podman serves the Docker API without BuildKit
-    useBuildkit: false
   artifacts:
     - image: api
       context: apps/api
@@ -41,8 +35,7 @@ deploy:
           - deploy/values/local.yaml
         setValueTemplates:
           image.repository: "{{.IMAGE_REPO_api}}"
-          # Tag + digest: the cluster runs exactly the image that was built
-          image.tag: "{{.IMAGE_TAG_api}}{{with .IMAGE_DIGEST_api}}@{{.}}{{end}}"
+          image.tag: "{{.IMAGE_TAG_api}}{{with .IMAGE_DIGEST_api}}@{{.}}{{end}}" # Tag + digest = exact image
 
       - name: web
         chartPath: deploy/charts/app
@@ -52,31 +45,26 @@ deploy:
           - deploy/values/local.yaml
         setValueTemplates:
           image.repository: "{{.IMAGE_REPO_web}}"
-          # Tag + digest: the cluster runs exactly the image that was built
           image.tag: "{{.IMAGE_TAG_web}}{{with .IMAGE_DIGEST_web}}@{{.}}{{end}}"
 
-      # Synthetic checks & alerts for the apps, known bugs included
-      - name: checks
+      - name: checks # Synthetic checks & alerts
         chartPath: deploy/charts/checks
         namespace: dev
 
 profiles:
-  # Dev loop - activated automatically by "skaffold dev" (mise run dev).
-  # "skaffold run" (mise run deploy) keeps building production images.
+  # Auto-on for "skaffold dev"
   - name: dev-loop
     activation:
       - command: dev
     patches:
-      # Dev stage of the Dockerfile: writable src/, node --watch-path
+      # Dev stage: writable src/, node --watch
       - op: add
         path: /build/artifacts/0/docker
         value: {target: dev}
       - op: add
         path: /build/artifacts/1/docker
         value: {target: dev}
-      # File sync: a saved file is copied into the running container - no image rebuild.
-      # Anything else (package.json, Dockerfile) triggers a full rebuild.
-      # After a sync, the trigger file restarts node (see the dev stage in apps/*/Dockerfile)
+      # Saved file copied into container, NO rebuild. Trigger file restarts node
       - op: add
         path: /build/artifacts/0/sync
         value: &sync
@@ -89,7 +77,7 @@ profiles:
       - op: add
         path: /build/artifacts/1/sync
         value: *sync
-      # Writable root filesystem - file sync needs it (releases: 1 = api, 2 = web)
+      # Writable root fs for sync (releases: 1 = api, 2 = web)
       - op: add
         path: /deploy/helm/releases/1/valuesFiles/-
         value: deploy/values/dev-loop.yaml

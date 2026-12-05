@@ -1,2 +1,1 @@
-# PostgreSQL - only the API connects to it
 allowFromApps: [api]

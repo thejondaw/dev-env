@@ -1,5 +1,5 @@
 {{- if .Values.networkPolicy.enabled }}
-# Default deny for incoming traffic - only listed apps & namespaces can reach this service
+# Deny ingress except listed apps & namespaces
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

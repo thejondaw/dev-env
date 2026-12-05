@@ -1,4 +1,4 @@
-# Alert rules as a plain file - see rules/prometheus.yaml. Prometheus picks up rules from every namespace
+# Rules in plain file - no Helm escaping
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:

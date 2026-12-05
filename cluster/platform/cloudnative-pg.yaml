@@ -1,15 +1,12 @@
-# CloudNativePG operator - PostgreSQL clusters as Kubernetes resources (https://cloudnative-pg.io)
-# Installed by "mise run up" (scripts/cluster.sh). Chart version is pinned in the script.
-# Operator metrics & the CloudNativePG dashboard in Grafana (cluster metrics: deploy/charts/database)
+# PostgreSQL operator (https://cloudnative-pg.io)
 monitoring:
   podMonitorEnabled: true
   grafanaDashboard:
     create: true
 
-# Small footprint for a laptop - the operator itself needs little
 resources:
   requests:
     cpu: 50m
     memory: 64Mi
   limits:
-    memory: 256Mi
+    memory: 512Mi

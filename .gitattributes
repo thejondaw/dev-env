@@ -1,4 +1,4 @@
-# Normalize line endings - scripts must keep LF even when cloned on Windows
+# LF everywhere, even on Windows (scripts break on CRLF)
 * text=auto eol=lf
 *.gif binary
 *.png binary

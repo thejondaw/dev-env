@@ -67,7 +67,6 @@ spec:
             - name: tmp
               mountPath: /tmp
       volumes:
-        # Writable scratch space even with a read-only root filesystem
-        - name: tmp
+        - name: tmp # Writable /tmp, root fs read-only
           emptyDir:
             sizeLimit: 16Mi

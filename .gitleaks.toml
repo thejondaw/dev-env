@@ -1,9 +1,7 @@
-# gitleaks (mise run lint:secrets, pre-commit hook): the default rules + the secrets this repository has
 [extend]
 useDefault = true
 
-# Telegram bot token - kept encrypted (cluster/telegram/secret.enc.yaml). The default rule needs the word
-# "telegram" next to the token; this one finds it anywhere, in any file
+# Default rule needs word "telegram" nearby - this one catches token ANYWHERE
 [[rules]]
 id = "telegram-bot-token"
 description = "Telegram bot token"

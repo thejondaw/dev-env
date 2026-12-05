@@ -1,5 +1,4 @@
-# Log alerts (Loki ruler, LogQL), sent to the same Alertmanager. Labels as in prometheus.yaml.
-# Namespace in queries & labels: a placeholder set to the release namespace at deploy (templates/rules.yaml)
+# Log alerts (LogQL). __NAMESPACE__ set at deploy
 groups:
   - name: known-bugs-logs
     rules:
@@ -27,8 +26,7 @@ groups:
             {{ $value }} errors in 5 min. The API logs the error and never responds (apps/api/src/app.js):
             callers wait until their own timeout - web has none.
 
-      # PostgreSQL logs every login (deploy/charts/database, log_connections). User "app" - the owner of the
-      # database, the API logs in as it. Other users (the metrics exporter) connect on their own schedule
+      # PostgreSQL logs logins (log_connections). User "app" = API
       - alert: APIConnectionPerRequest
         expr: >-
           sum(rate({namespace="__NAMESPACE__", app="postgresql"} |= "connection authorized"

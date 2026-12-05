@@ -1,6 +1,4 @@
-# Grafana dashboard "Known bugs (<namespace>)": every known bug and the signals that detect it.
-# Grafana's sidecar loads ConfigMaps labeled grafana_dashboard from every namespace
-# (cluster/platform/kube-prometheus-stack.yaml). Edited in Grafana? Export the JSON into dashboards/
+# Dashboard "Known bugs (<namespace>)". Edited in Grafana? Export JSON to dashboards/
 apiVersion: v1
 kind: ConfigMap
 metadata:
