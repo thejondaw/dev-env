@@ -4,7 +4,7 @@ metadata:
   name: {{ .Release.Name }}
   namespace: {{ .Release.Namespace }}
   labels:
-    app.kubernetes.io/part-of: dev-env
+    app.kubernetes.io/part-of: local-k8s-platform
     app.kubernetes.io/managed-by: {{ .Release.Service }}
 spec:
   instances: {{ .Values.instances }}

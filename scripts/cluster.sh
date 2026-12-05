@@ -81,14 +81,14 @@ install_prod() {
     "$ARGOCD_CHART_VERSION" cluster/platform/argo-cd.yaml
   scripts/telegram.sh apply
   log "Prod follows ${revision}"
-  kubectl apply --server-side --field-manager=dev-env -f - >/dev/null <<EOF
+  kubectl apply --server-side --field-manager=local-k8s-platform -f - >/dev/null <<EOF
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: prod
   namespace: argocd
   labels:
-    app.kubernetes.io/part-of: dev-env
+    app.kubernetes.io/part-of: local-k8s-platform
   finalizers:
     - resources-finalizer.argocd.argoproj.io/foreground
 spec:

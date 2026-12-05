@@ -90,7 +90,7 @@ setup() {
   [[ "$chat_id" =~ ^-?[0-9]+$ ]] || die "Chat id must be a number"
 
   tg sendMessage --data-urlencode "chat_id=${chat_id}" \
-    --data-urlencode "text=✅ dev-env: Telegram alerts connected" | jq -e .ok >/dev/null ||
+    --data-urlencode "text=✅ local-k8s-platform: Telegram alerts connected" | jq -e .ok >/dev/null ||
     die "Bot can't write to chat ${chat_id}"
 
   tmp="$(mktemp "${SECRET}.XXXX")"

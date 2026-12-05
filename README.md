@@ -1,7 +1,7 @@
-# dev-env
+# local-k8s-platform
 
-[![CI](https://github.com/thejondaw/dev-env/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/thejondaw/dev-env/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/thejondaw/dev-env)](https://github.com/thejondaw/dev-env/releases)
+[![CI](https://github.com/thejondaw/local-k8s-platform/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/thejondaw/local-k8s-platform/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/thejondaw/local-k8s-platform)](https://github.com/thejondaw/local-k8s-platform/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 Local Kubernetes dev environment. **$0, no cloud.**
@@ -62,8 +62,8 @@ Docker group & mise apply only to NEW sessions. Reboot works too.
 ### 4. Run
 
 ```sh
-git clone https://github.com/thejondaw/dev-env.git
-cd dev-env
+git clone https://github.com/thejondaw/local-k8s-platform.git
+cd local-k8s-platform
 mise trust && cd .   # Installs everything else (~2 min first time)
 mise run doctor      # Check: all green?
 mise run up          # Cluster + platform
