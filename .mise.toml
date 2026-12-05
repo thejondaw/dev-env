@@ -163,7 +163,7 @@ run = "scripts/telegram.sh test"
 # ---------- Releases ----------
 
 [tasks.release]
-description = "Open release PR develop -> main (needs gh)"
+description = "Open release PR develop -> main (needs gh). Exact: mise run release 1.0.0"
 run = "scripts/release.sh open"
 
 [tasks."release:preview"]
